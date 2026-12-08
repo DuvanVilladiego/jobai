@@ -1,6 +1,7 @@
 node_modules/
 dist/
 server/public/app.js
+server/public/jobai-portal.js
 .secrets/
 .env
 .env.*

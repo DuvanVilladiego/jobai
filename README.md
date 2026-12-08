@@ -200,6 +200,34 @@ const client = new JobAIClient("/api/jobai")
 | GET/POST | `/sync` | Estado / sincronización completa con la BD |
 | GET/POST | `/gmail/...` | `status`, `connect`, `callback`, `scan`, `proposals/:id` |
 
+### 5b. Como microfrontend (`<jobai-portal>`), sin instalar paquetes
+
+El servidor local también sirve el portal como **Web Component** en `/jobai-portal.js`. La página
+anfitriona lo carga en tiempo de ejecución, sea cual sea su framework: no importa código de JobAI, no
+comparte su versión de React (va empaquetado dentro) y sus estilos quedan aislados en un Shadow DOM.
+Actualizar JobAI no obliga a recompilar el panel.
+
+1. En `portal/.env`, autoriza el origen del panel (y el de desarrollo si lo usas):
+   ```
+   JOBAI_ALLOWED_ORIGINS=https://tu-panel.dev,http://localhost:3000
+   JOBAI_TOKEN=<cadena aleatoria>
+   ```
+   Solo esos orígenes reciben cabeceras CORS (incluida `Access-Control-Allow-Private-Network`, que exige
+   Chrome cuando una página pública llama a `127.0.0.1`); cualquier otro sitio sigue sin poder leer la API.
+   Las escrituras siguen pidiendo origen permitido y `X-JobAI-Token`.
+2. Inicia el servidor: `cd portal && bun run start` (compila `jobai-portal.js` y lo sirve).
+3. En la página del panel (protegida por login):
+   ```html
+   <script type="module" src="http://127.0.0.1:4317/jobai-portal.js"></script>
+   <jobai-portal api-base="http://127.0.0.1:4317/api/jobai" token="..." show-header="false"></jobai-portal>
+   ```
+   Atributos: `api-base` (obligatorio), `token`, `title`, `show-header`, `tabs` (lista separada por comas).
+   El elemento emite `jobai:ready` al montarse.
+
+Limitaciones: el portal lee archivos de este equipo, así que solo funciona en el navegador del equipo donde
+corre JobAI (o donde lo publiques tú). Safari bloquea que una página `https` llame a `127.0.0.1`; usa Chrome,
+Edge o Firefox. Chrome puede pedir permiso de acceso a la red local la primera vez.
+
 ## 6. Base de datos (tablas JOBAI_*)
 
 Alternativa a Notion. Los archivos siguen siendo la fuente de verdad (Claude los
