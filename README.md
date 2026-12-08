@@ -224,6 +224,19 @@ Actualizar JobAI no obliga a recompilar el panel.
    Atributos: `api-base` (obligatorio), `token`, `title`, `show-header`, `tabs` (lista separada por comas).
    El elemento emite `jobai:ready` al montarse.
 
+**Inicio bajo demanda (protocolo `jobai://`).** No hace falta dejar el servidor encendido:
+
+1. Registra el protocolo una sola vez (Windows, sin permisos de administrador): `cd portal && bun run launcher:install`.
+   Repítelo si mueves la carpeta o reinstalas bun; `bun run launcher:uninstall` lo quita.
+2. El panel genera en el navegador una clave aleatoria y abre `jobai://start?token=<clave>`. Windows ejecuta
+   `server/launch.ts` sin ventana: si el servidor está apagado lo arranca con esa clave y `--idle`; si ya corre,
+   le entrega la clave nueva mediante una llave de control local (`portal/.secrets/control.key`, solo en tu equipo).
+3. Mientras la página está visible, el panel consulta `GET /api/jobai/health` cada minuto. Tras
+   `JOBAI_IDLE_MINUTES` (20 por defecto) sin peticiones, el servidor se apaga solo y borra la llave de control.
+
+El enlace solo acepta `start` con una clave de 32 a 128 caracteres URL-safe; nada de él llega a una consola.
+Con este modo no se necesita `JOBAI_TOKEN` fijo. Registros: `portal/.logs/` (ignorado por git).
+
 Limitaciones: el portal lee archivos de este equipo, así que solo funciona en el navegador del equipo donde
 corre JobAI (o donde lo publiques tú). Safari bloquea que una página `https` llame a `127.0.0.1`; usa Chrome,
 Edge o Firefox. Chrome puede pedir permiso de acceso a la red local la primera vez.

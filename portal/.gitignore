@@ -10,3 +10,5 @@ server/public/jobai-portal.js
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+.launcher/
+.logs/

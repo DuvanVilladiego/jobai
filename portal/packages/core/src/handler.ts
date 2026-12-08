@@ -18,8 +18,11 @@ export interface JobAIOptions {
   root: string
   /** URL prefix the handler is mounted under, e.g. "/api/jobai". */
   basePath?: string
-  /** Required on every write when set: sent by the client as the X-JobAI-Token header. */
-  token?: string
+  /**
+   * Required on every write when set: sent by the client as the X-JobAI-Token header.
+   * A function is read on every request, so a host can rotate the token per session.
+   */
+  token?: string | (() => string | undefined)
   /** Origins allowed to send writes (CSRF guard). Defaults to the request's own origin. */
   allowedOrigins?: string[]
   /** Gmail OAuth client (type Web application, redirect URI registered). Gmail endpoints answer 503 without it. */
@@ -43,7 +46,8 @@ export function createJobAIHandler(opts: JobAIOptions): (req: Request) => Promis
     : null
 
   const writeAllowed = (req: Request): Response | null => {
-    if (opts.token && req.headers.get("x-jobai-token") !== opts.token) return fail(401, "missing or wrong X-JobAI-Token", "UNAUTHORIZED")
+    const token = typeof opts.token === "function" ? opts.token() : opts.token
+    if (token && req.headers.get("x-jobai-token") !== token) return fail(401, "missing or wrong X-JobAI-Token", "UNAUTHORIZED")
     const origin = req.headers.get("origin")
     if (origin) {
       const self = new URL(req.url).origin

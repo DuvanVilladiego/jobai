@@ -10,6 +10,8 @@
     "build:app": "bun build server/app.tsx --outfile server/public/app.js --minify --target browser",
     "build:element": "bun build server/element.tsx --outfile server/public/jobai-portal.js --minify --target browser",
     "start": "bun run build:app && bun run build:element && bun run server/server.ts",
+    "launcher:install": "bun run server/launcher-install.ts install",
+    "launcher:uninstall": "bun run server/launcher-install.ts uninstall",
     "db:migrate": "bun run server/db.ts migrate",
     "db:sync": "bun run server/db.ts sync",
     "test": "bun test --cwd packages/core && bun test --cwd packages/db && bun test server",
