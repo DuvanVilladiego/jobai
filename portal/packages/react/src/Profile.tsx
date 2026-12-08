@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { JobAIClient, ProfileFileStatus } from "./api.js"
+import { Scope, useJobAIClient } from "./context.js"
 
 const STATE_LABEL: Record<ProfileFileStatus["state"], [string, string]> = {
   personal: ["Tu versión", "#22c55e"],
@@ -9,7 +10,14 @@ const STATE_LABEL: Record<ProfileFileStatus["state"], [string, string]> = {
   missing: ["Falta", "#ef4444"],
 }
 
-export function ProfileFiles({ client }: { client: JobAIClient }) {
+export interface ProfileFilesProps {
+  client?: JobAIClient
+  className?: string
+}
+
+/** The candidate profile files: state (yours, default, missing), view, upload, restore default. Docs: docs/profile-files.md */
+export function ProfileFiles({ client: clientProp, className }: ProfileFilesProps) {
+  const client = useJobAIClient(clientProp)
   const [files, setFiles] = useState<ProfileFileStatus[] | null>(null)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -44,9 +52,9 @@ export function ProfileFiles({ client }: { client: JobAIClient }) {
     await run(path, () => client.uploadProfileFile(path, text), `${path} reemplazado. La versión anterior quedó en .profile-backups/.`)
   }
 
-  if (!files) return msg ? <div className="jobai-err">{msg.text}</div> : <p className="jobai-muted">Cargando…</p>
+  if (!files) return <Scope className={className}>{msg ? <div className="jobai-err">{msg.text}</div> : <p className="jobai-muted">Cargando…</p>}</Scope>
   return (
-    <>
+    <Scope className={className}>
       <p className="jobai-muted" style={{ marginTop: 0 }}>
         Estos archivos contienen tus datos personales: están en el <code>.gitignore</code> y nunca se suben al repositorio. Aquí puedes subir tu versión,
         descargar la actual o volver a la plantilla genérica. Cada reemplazo guarda una copia de la versión anterior en <code>.profile-backups/</code>.
@@ -83,6 +91,6 @@ export function ProfileFiles({ client }: { client: JobAIClient }) {
           </tbody>
         </table>
       </div>
-    </>
+    </Scope>
   )
 }

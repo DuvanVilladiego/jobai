@@ -1,14 +1,21 @@
 {
   "name": "@jobai/portal-react",
   "version": "0.1.0",
-  "description": "React components for the JobAI portal: dashboard, applications with CV and cover-letter viewer, assisted apply, job pipeline and Gmail status proposals. Talks to @jobai/portal-core.",
+  "description": "React components for the JobAI portal: a ready-made panel (JobAIPortal) plus every piece on its own (provider, hooks, dashboard cards and charts, applications table and drawer, pipeline, Gmail, preferences, profile) to build your own. One doc per component in docs/.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" }
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
   },
-  "files": ["dist"],
+  "files": [
+    "dist",
+    "docs",
+    "README.md"
+  ],
   "sideEffects": false,
   "scripts": {
     "build": "tsc -p tsconfig.json",

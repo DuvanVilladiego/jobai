@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react"
 import type { FxRate, JobAIClient, Preferences, PreferencesResponse } from "./api.js"
+import { Scope, useJobAIClient } from "./context.js"
 
 const cop = (n: number) => "COP " + Math.round(n).toLocaleString("es-CO")
 const usd = (n: number) => "USD " + Math.round(n).toLocaleString("en-US")
@@ -61,7 +62,14 @@ function ListInput({ value, onChange, placeholder }: { value: string[]; onChange
   )
 }
 
-export function PreferencesForm({ client }: { client: JobAIClient }) {
+export interface PreferencesFormProps {
+  client?: JobAIClient
+  className?: string
+}
+
+/** Editor for preferences.json: salary floors, contract, work mode, sectors, companies, freelance, routine. Docs: docs/preferences-form.md */
+export function PreferencesForm({ client: clientProp, className }: PreferencesFormProps) {
+  const client = useJobAIClient(clientProp)
   const [loaded, setLoaded] = useState<PreferencesResponse | null>(null)
   const [p, setP] = useState<Preferences | null>(null)
   const [msg, setMsg] = useState<{ ok: boolean; text: string; problems?: string[] } | null>(null)
@@ -76,7 +84,7 @@ export function PreferencesForm({ client }: { client: JobAIClient }) {
     }).catch((e) => setMsg({ ok: false, text: String(e.message ?? e) }))
   }, [client])
 
-  if (!p || !loaded) return msg ? <div className="jobai-err">{msg.text}</div> : <p className="jobai-muted">Cargando…</p>
+  if (!p || !loaded) return <Scope className={className}>{msg ? <div className="jobai-err">{msg.text}</div> : <p className="jobai-muted">Cargando…</p>}</Scope>
 
   const set = <K extends keyof Preferences>(section: K, patch: Partial<Preferences[K]>) =>
     setP((cur) => (cur ? { ...cur, [section]: { ...(cur[section] as object), ...patch } } : cur))
@@ -101,7 +109,7 @@ export function PreferencesForm({ client }: { client: JobAIClient }) {
   }
 
   return (
-    <>
+    <Scope className={className}>
       <div className="jobai-row" style={{ marginBottom: 12, justifyContent: "space-between" }}>
         <span className="jobai-muted">
           {loaded.exists ? `Guardadas el ${new Date(loaded.preferences.updated_at ?? "").toLocaleString("es-CO")}` : "Aún no guardadas: se muestran valores por defecto. Ajústalos y pulsa Guardar."}
@@ -264,6 +272,6 @@ export function PreferencesForm({ client }: { client: JobAIClient }) {
             onChange={(e) => setP({ ...p, notes: e.target.value })} />
         </div>
       </div>
-    </>
+    </Scope>
   )
 }

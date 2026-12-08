@@ -1,12 +1,28 @@
 "use client"
 
+// Side panel for one application: summary, CV/cover-letter PDFs, posting, assisted
+// apply kit and status change. Docs: docs/application-drawer.md
+
 import { useEffect, useState } from "react"
 import { STATUSES, type Application, type ApplyKit, type JobAIClient } from "./api.js"
+import { JobAIStyles, useHasStyles, useJobAIClient, useNotifyChanged } from "./context.js"
 import { STATUS_COLORS } from "./styles.js"
 
 type View = "summary" | "cv" | "cover_letter" | "posting" | "apply"
 
-export function ApplicationDrawer({ client, app, onClose, onChanged }: { client: JobAIClient; app: Application; onClose: () => void; onChanged: () => void }) {
+export interface ApplicationDrawerProps {
+  app: Application
+  onClose: () => void
+  /** Called after the status changed. Inside a JobAIProvider, connected components refresh on their own. */
+  onChanged?: () => void
+  client?: JobAIClient
+  className?: string
+}
+
+export function ApplicationDrawer({ client: clientProp, app, onClose, onChanged, className }: ApplicationDrawerProps) {
+  const client = useJobAIClient(clientProp)
+  const notify = useNotifyChanged()
+  const styled = useHasStyles()
   const [view, setView] = useState<View>("summary")
   const [posting, setPosting] = useState<string | null>(null)
   const [kit, setKit] = useState<ApplyKit | null>(null)
@@ -36,7 +52,8 @@ export function ApplicationDrawer({ client, app, onClose, onChanged }: { client:
     try {
       await client.setStatus(app, to, n)
       setMsg({ ok: true, text: `Estado actualizado a "${to}".` })
-      onChanged()
+      notify()
+      onChanged?.()
     } catch (e) {
       setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) })
     } finally {
@@ -49,7 +66,8 @@ export function ApplicationDrawer({ client, app, onClose, onChanged }: { client:
   )
 
   return (
-    <div className="jobai-drawer" onClick={onClose} role="dialog" aria-modal="true" aria-label={`${app.company}: ${app.role}`}>
+    <div className={className ? `jobai jobai-drawer ${className}` : "jobai jobai-drawer"} onClick={onClose} role="dialog" aria-modal="true" aria-label={`${app.company}: ${app.role}`}>
+      {!styled && <JobAIStyles />}
       <div className="jobai-drawer-in" onClick={(e) => e.stopPropagation()}>
         <div className="jobai-row" style={{ justifyContent: "space-between" }}>
           <div>

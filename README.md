@@ -167,18 +167,26 @@ export default function Page() {
 }
 ```
 
-**Usar piezas sueltas** en tu propio layout, cada una recibe un `JobAIClient`:
+**Arma tu propio panel** con las piezas sueltas dentro de un `JobAIProvider`. Comparten una sola carga de datos y se actualizan solas después de cada escritura:
 
 ```tsx
-import { JobAIClient, ApplicationsTable, Dashboard, Pipeline, Mail, PreferencesForm, ProfileFiles } from "@jobai/portal-react"
-const client = new JobAIClient("/api/jobai")
-<PreferencesForm client={client} />
+import { JobAIProvider, StatCards, FunnelChart, ApplicationsTable, Pipeline, RefreshButton } from "@jobai/portal-react"
+
+<JobAIProvider apiBase="/api/jobai" token={token}>
+  <RefreshButton />
+  <StatCards />
+  <FunnelChart />
+  <ApplicationsTable columns={["company", "role", "status", "fit"]} />
+  <Pipeline intro={false} limit={10} />
+</JobAIProvider>
 ```
 
-**Estilos:** todo va bajo la clase `.jobai`; personaliza con variables CSS:
+Cada componente tiene su propia documentación: props, ejemplos y endpoints que usa. Ver [`portal/packages/react/docs/`](portal/packages/react/docs/README.md).
+
+**Estilos:** todo va bajo la clase `.jobai`. El tema se cambia con variables `--jobai-*` en cualquier ancestro ([theming](portal/packages/react/docs/theming.md)):
 
 ```css
-.jobai { --accent: #0f766e; --ink: #111827; --line: #e5e7eb; --bg: transparent; }
+.mi-panel { --jobai-accent: #0f766e; --jobai-ink: #111827; --jobai-line: #e5e7eb; --jobai-bg: transparent; }
 ```
 
 > La API confía en quien la alcance: ponla detrás de la autenticación de tu panel.
