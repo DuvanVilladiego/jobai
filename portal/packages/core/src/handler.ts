@@ -1,0 +1,239 @@
+// Framework-agnostic HTTP API (Fetch API Request -> Response).
+// Mount it in a Next.js route handler, the bundled local server, or anything
+// that speaks the Fetch API. Everything is local: it reads and writes the
+// JobAI workspace folder given as `root`.
+
+import { isAbsolute, join, resolve } from "node:path"
+import { computeStats, listApplications, listPipeline, readPosting } from "./data.js"
+import { FileDenied, readDocument } from "./files.js"
+import * as gmail from "./gmail.js"
+import { STATUSES, TrackerConflict, updateStatus, type Status } from "./tracker.js"
+import { derived, effectiveRate, PreferencesConflict, PreferencesInvalid, readPreferences, writePreferences } from "./preferences.js"
+import { liveUsdCop } from "./fx.js"
+import { mirror, type JobAISink } from "./sink.js"
+import { listProfile, ProfileDenied, readProfileFile, restoreDefault, writeProfileFile } from "./profile.js"
+
+export interface JobAIOptions {
+  /** Absolute path of the JobAI workspace (the folder holding job_search_tracker.csv). */
+  root: string
+  /** URL prefix the handler is mounted under, e.g. "/api/jobai". */
+  basePath?: string
+  /** Required on every write when set: sent by the client as the X-JobAI-Token header. */
+  token?: string
+  /** Origins allowed to send writes (CSRF guard). Defaults to the request's own origin. */
+  allowedOrigins?: string[]
+  /** Gmail OAuth client (type Web application, redirect URI registered). Gmail endpoints answer 503 without it. */
+  gmail?: { clientId: string; clientSecret: string; redirectUri: string; secretsDir?: string }
+  /** Optional mirror (e.g. createSqlSink from @jobai/portal-db): every write is copied to it after it lands on disk. */
+  sink?: JobAISink
+  /** Companies never shown in the job pipeline (added to preferences.json companies.excluded). */
+  excludeCompanies?: string[]
+}
+
+const json = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } })
+const fail = (status: number, error: string, code: string) => json({ error, code }, status)
+
+export function createJobAIHandler(opts: JobAIOptions): (req: Request) => Promise<Response> {
+  if (!isAbsolute(opts.root)) throw new Error("createJobAIHandler: root must be an absolute path")
+  const root = resolve(opts.root)
+  const base = (opts.basePath ?? "").replace(/\/$/, "")
+  const gcfg: gmail.GmailConfig | null = opts.gmail
+    ? { ...opts.gmail, secretsDir: opts.gmail.secretsDir ?? join(root, "portal", ".secrets") }
+    : null
+
+  const writeAllowed = (req: Request): Response | null => {
+    if (opts.token && req.headers.get("x-jobai-token") !== opts.token) return fail(401, "missing or wrong X-JobAI-Token", "UNAUTHORIZED")
+    const origin = req.headers.get("origin")
+    if (origin) {
+      const self = new URL(req.url).origin
+      const ok = (opts.allowedOrigins ?? [self]).includes(origin)
+      if (!ok) return fail(403, `origin ${origin} is not allowed to write`, "FORBIDDEN_ORIGIN")
+    }
+    return null
+  }
+
+  const sink = opts.sink
+  const syncApps = (meta?: { origin?: string; note?: string }) =>
+    mirror(sink?.applications ? async () => sink.applications!(await listApplications(root), meta) : undefined)
+
+  return async function handler(req: Request): Promise<Response> {
+    const url = new URL(req.url)
+    if (!url.pathname.startsWith(base)) return fail(404, "not found", "NOT_FOUND")
+    const path = url.pathname.slice(base.length) || "/"
+    const seg = path.split("/").filter(Boolean).map(decodeURIComponent)
+    const m = req.method.toUpperCase()
+
+    try {
+      // ---- read endpoints
+      if (m === "GET" && path === "/applications") {
+        const apps = await listApplications(root)
+        return json({ applications: apps, stats: computeStats(apps) })
+      }
+      if (m === "GET" && seg[0] === "applications" && seg.length === 2) {
+        const app = (await listApplications(root)).find((a) => a.id === seg[1])
+        if (!app) return fail(404, "application not found", "NOT_FOUND")
+        return json({ application: app, posting: await readPosting(root, app) })
+      }
+      if (m === "GET" && path === "/pipeline") {
+        const { preferences } = await readPreferences(root)
+        return json({ jobs: await listPipeline(root, [...(opts.excludeCompanies ?? []), ...preferences.companies.excluded]) })
+      }
+      if (m === "GET" && path === "/files") {
+        const p = url.searchParams.get("path") ?? ""
+        const f = await readDocument(root, p)
+        const download = url.searchParams.get("download") === "1"
+        return new Response(new Uint8Array(f.body), {
+          headers: {
+            "Content-Type": f.type,
+            "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${f.name.replace(/"/g, "")}"`,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+          },
+        })
+      }
+
+      // ---- preferences
+      if (m === "GET" && path === "/preferences") {
+        const r = await readPreferences(root)
+        const fx = await liveUsdCop(root)
+        if (fx && !fx.stale) await mirror(sink?.fxRate ? () => sink.fxRate!(fx) : undefined)
+        return json({ ...r, fx, derived: derived(r.preferences, effectiveRate(r.preferences, fx)) })
+      }
+      if (m === "GET" && path === "/fx") {
+        return json({ fx: await liveUsdCop(root, { force: url.searchParams.get("refresh") === "1" }) })
+      }
+      if (m === "PUT" && path === "/preferences") {
+        const denied = writeAllowed(req)
+        if (denied) return denied
+        const body = (await req.json()) as { preferences?: unknown; expectUpdatedAt?: string | null }
+        if (!body || typeof body.preferences !== "object") return fail(400, "body needs { preferences, expectUpdatedAt }", "BAD_REQUEST")
+        const saved = await writePreferences(root, body.preferences, body.expectUpdatedAt ?? null)
+        const fx = await liveUsdCop(root)
+        const mirrorError = await mirror(sink?.preferences ? () => sink.preferences!(saved) : undefined)
+        return json({ preferences: saved, exists: true, fx, mirrorError, derived: derived(saved, effectiveRate(saved, fx)) })
+      }
+
+      // ---- profile files (personal, git-ignored)
+      if (m === "GET" && path === "/profile") return json({ files: await listProfile(root) })
+      if (m === "GET" && path === "/profile/file") {
+        const f = await readProfileFile(root, url.searchParams.get("path") ?? "")
+        return new Response(f.text, {
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8",
+            "Content-Disposition": `attachment; filename="${f.name.replace(/"/g, "")}"`,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+          },
+        })
+      }
+      if (m === "PUT" && path === "/profile/file") {
+        const denied = writeAllowed(req)
+        if (denied) return denied
+        const body = (await req.json()) as { path?: string; text?: string; restoreDefault?: boolean }
+        if (body.restoreDefault) await restoreDefault(root, body.path ?? "")
+        else await writeProfileFile(root, body.path ?? "", body.text as string)
+        return json({ files: await listProfile(root) })
+      }
+
+      // ---- mirror (full push of applications, pipeline, preferences and today's rate)
+      if (m === "GET" && path === "/sync") return json({ enabled: Boolean(sink) })
+      if (m === "POST" && path === "/sync") {
+        const denied = writeAllowed(req)
+        if (denied) return denied
+        if (!sink) return fail(503, "no sink configured: pass `sink` to createJobAIHandler", "NO_SINK")
+        const { preferences, exists } = await readPreferences(root)
+        const out: Record<string, unknown> = {}
+        if (sink.applications) out.applications = await sink.applications(await listApplications(root), { origin: "sync" })
+        if (sink.jobs) out.jobs = await sink.jobs(await listPipeline(root, [...(opts.excludeCompanies ?? []), ...preferences.companies.excluded]))
+        if (sink.preferences && exists) await sink.preferences(preferences)
+        const fx = await liveUsdCop(root)
+        if (sink.fxRate && fx && !fx.stale) await sink.fxRate(fx)
+        return json({ ok: true, ...out })
+      }
+
+      // ---- application writes
+      if (m === "POST" && seg[0] === "applications" && seg[2] === "status" && seg.length === 3) {
+        const denied = writeAllowed(req)
+        if (denied) return denied
+        const body = (await req.json()) as { expect?: { company: string; role: string; status: string }; status?: string; note?: string }
+        if (!body.expect || !body.status || !(STATUSES as readonly string[]).includes(body.status)) {
+          return fail(400, `body needs expect {company, role, status} and a status in ${STATUSES.join("|")}`, "BAD_REQUEST")
+        }
+        const today = new Date().toISOString().slice(0, 10)
+        const row = await updateStatus(root, {
+          id: seg[1],
+          expect: body.expect,
+          status: body.status as Status,
+          note: `portal: ${body.expect.status} -> ${body.status}${body.note ? ` (${String(body.note).replace(/\s+/g, " ").slice(0, 200)})` : ""}`,
+          setDate: body.expect.status === "drafted" && body.status === "applied" ? today : undefined,
+        })
+        const mirrorError = await syncApps({ origin: "portal", note: body.note ? String(body.note).slice(0, 200) : undefined })
+        return json({ application: row, mirrorError })
+      }
+      if (m === "GET" && seg[0] === "applications" && seg[2] === "apply-kit" && seg.length === 3) {
+        const app = (await listApplications(root)).find((a) => a.id === seg[1])
+        if (!app) return fail(404, "application not found", "NOT_FOUND")
+        const abs = (p: string | null) => (p ? join(root, p) : null)
+        const cv = app.documents.find((d) => d.kind === "cv")
+        const cl = app.documents.find((d) => d.kind === "cover_letter")
+        const { preferences: prefs } = await readPreferences(root)
+        const rate = effectiveRate(prefs, prefs.salary.target_monthly ? await liveUsdCop(root) : null)
+        const claudePrompt = [
+          `Aplica con Claude in Chrome a la vacante "${app.role}" de ${app.company}.`,
+          app.source ? `Enlace: ${app.source}` : "No hay enlace guardado: búscalo en el anuncio archivado.",
+          `Adjunta el CV ${abs(cv?.pdf ?? null) ?? "(falta el PDF del CV)"} y la carta ${abs(cl?.pdf ?? null) ?? "(falta el PDF de la carta)"}.`,
+          "Llena el formulario con mi perfil y redacta las respuestas abiertas, pero NO lo envíes: déjalo listo y avísame para que yo dé el clic final.",
+          prefs.salary.target_monthly
+            ? `Si piden salario deseado, escribe COP ${prefs.salary.target_monthly.toLocaleString("es-CO")} mensuales${prefs.salary.negotiable_note ? ` (${prefs.salary.negotiable_note})` : ""}; si lo piden en USD, ${Math.round(prefs.salary.target_monthly / rate)} al mes.`
+            : "Si piden salario deseado, pregúntame antes de escribir una cifra.",
+        ].join("\n")
+        return json({
+          application: app,
+          applyUrl: app.source || null,
+          documents: { cv: cv?.pdf ?? null, coverLetter: cl?.pdf ?? null },
+          posting: await readPosting(root, app),
+          claudePrompt,
+        })
+      }
+
+      // ---- Gmail
+      if (seg[0] === "gmail") {
+        if (!gcfg) return fail(503, "Gmail is not configured: set the OAuth client in the handler options", "GMAIL_NOT_CONFIGURED")
+        if (m === "GET" && seg[1] === "status") return json({ connected: await gmail.isConnected(gcfg), pending: (await gmail.listPending(root)).length })
+        if (m === "GET" && seg[1] === "connect") return Response.redirect(await gmail.authUrl(gcfg), 302)
+        if (m === "GET" && seg[1] === "callback") {
+          const err = url.searchParams.get("error")
+          if (err) return new Response(`Gmail connection cancelled: ${err}`, { status: 400 })
+          await gmail.handleCallback(gcfg, url.searchParams.get("code") ?? "", url.searchParams.get("state") ?? "")
+          return new Response("<!doctype html><meta charset=utf-8><p>Gmail conectado (solo lectura). Puedes cerrar esta pestaña.</p><script>setTimeout(()=>window.close(),1500)</script>", {
+            headers: { "Content-Type": "text/html; charset=utf-8" },
+          })
+        }
+        if (m === "GET" && seg[1] === "proposals") return json({ proposals: await gmail.listPending(root) })
+        if (m === "POST") {
+          const denied = writeAllowed(req)
+          if (denied) return denied
+          if (seg[1] === "scan") return json(await gmail.scan(root, gcfg))
+          if (seg[1] === "disconnect") {
+            await gmail.disconnect(gcfg)
+            return json({ connected: false })
+          }
+          if (seg[1] === "proposals" && seg[2]) {
+            const body = (await req.json()) as { approve?: boolean }
+            const res = await gmail.resolveProposal(root, seg[2], body.approve === true)
+            const mirrorError = res.applied ? await syncApps({ origin: "gmail" }) : null
+            return json({ ...res, mirrorError })
+          }
+        }
+      }
+
+      return fail(404, "not found", "NOT_FOUND")
+    } catch (e) {
+      if (e instanceof FileDenied || e instanceof ProfileDenied) return fail(403, e.message, "FILE_DENIED")
+      if (e instanceof TrackerConflict || e instanceof PreferencesConflict) return fail(409, e.message, "CONFLICT")
+      if (e instanceof PreferencesInvalid) return json({ error: e.message, code: "INVALID", problems: e.problems }, 400)
+      return fail(500, e instanceof Error ? e.message : String(e), "INTERNAL_ERROR")
+    }
+  }
+}

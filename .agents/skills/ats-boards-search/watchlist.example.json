@@ -1,0 +1,233 @@
+{
+  "_comment": "Companies whose public job boards ats-boards-search reads. sector: payments | infra | other. Each slug was checked against its live board API on 2026-12-07. Add a company by finding its board URL (job-boards.greenhouse.io/<slug>, jobs.lever.co/<slug>, jobs.ashbyhq.com/<slug>).",
+  "companies": [
+    {
+      "name": "Stripe",
+      "ats": "greenhouse",
+      "slug": "stripe",
+      "sector": "payments"
+    },
+    {
+      "name": "Adyen",
+      "ats": "greenhouse",
+      "slug": "adyen",
+      "sector": "payments"
+    },
+    {
+      "name": "Block",
+      "ats": "greenhouse",
+      "slug": "block",
+      "sector": "payments"
+    },
+    {
+      "name": "Brex",
+      "ats": "greenhouse",
+      "slug": "brex",
+      "sector": "payments"
+    },
+    {
+      "name": "Coinbase",
+      "ats": "greenhouse",
+      "slug": "coinbase",
+      "sector": "payments"
+    },
+    {
+      "name": "EBANX",
+      "ats": "greenhouse",
+      "slug": "ebanx",
+      "sector": "payments"
+    },
+    {
+      "name": "Payoneer",
+      "ats": "greenhouse",
+      "slug": "payoneer",
+      "sector": "payments"
+    },
+    {
+      "name": "Affirm",
+      "ats": "greenhouse",
+      "slug": "affirm",
+      "sector": "payments"
+    },
+    {
+      "name": "Chime",
+      "ats": "greenhouse",
+      "slug": "chime",
+      "sector": "payments"
+    },
+    {
+      "name": "Ripple",
+      "ats": "greenhouse",
+      "slug": "ripple",
+      "sector": "payments"
+    },
+    {
+      "name": "Ramp",
+      "ats": "ashby",
+      "slug": "ramp",
+      "sector": "payments"
+    },
+    {
+      "name": "Airwallex",
+      "ats": "ashby",
+      "slug": "airwallex",
+      "sector": "payments"
+    },
+    {
+      "name": "Yuno",
+      "ats": "lever",
+      "slug": "yuno",
+      "sector": "payments"
+    },
+    {
+      "name": "Twilio",
+      "ats": "greenhouse",
+      "slug": "twilio",
+      "sector": "infra"
+    },
+    {
+      "name": "Datadog",
+      "ats": "greenhouse",
+      "slug": "datadog",
+      "sector": "infra"
+    },
+    {
+      "name": "Canonical",
+      "ats": "greenhouse",
+      "slug": "canonical",
+      "sector": "infra"
+    },
+    {
+      "name": "Cloudflare",
+      "ats": "greenhouse",
+      "slug": "cloudflare",
+      "sector": "infra"
+    },
+    {
+      "name": "Elastic",
+      "ats": "greenhouse",
+      "slug": "elastic",
+      "sector": "infra"
+    },
+    {
+      "name": "GitLab",
+      "ats": "greenhouse",
+      "slug": "gitlab",
+      "sector": "infra"
+    },
+    {
+      "name": "MongoDB",
+      "ats": "greenhouse",
+      "slug": "mongodb",
+      "sector": "infra"
+    },
+    {
+      "name": "Grafana Labs",
+      "ats": "greenhouse",
+      "slug": "grafanalabs",
+      "sector": "infra"
+    },
+    {
+      "name": "Fastly",
+      "ats": "greenhouse",
+      "slug": "fastly",
+      "sector": "infra"
+    },
+    {
+      "name": "Vercel",
+      "ats": "greenhouse",
+      "slug": "vercel",
+      "sector": "infra"
+    },
+    {
+      "name": "Okta",
+      "ats": "greenhouse",
+      "slug": "okta",
+      "sector": "infra"
+    },
+    {
+      "name": "PagerDuty",
+      "ats": "greenhouse",
+      "slug": "pagerduty",
+      "sector": "infra"
+    },
+    {
+      "name": "New Relic",
+      "ats": "greenhouse",
+      "slug": "newrelic",
+      "sector": "infra"
+    },
+    {
+      "name": "Cockroach Labs",
+      "ats": "greenhouse",
+      "slug": "cockroachlabs",
+      "sector": "infra"
+    },
+    {
+      "name": "Yugabyte",
+      "ats": "greenhouse",
+      "slug": "yugabyte",
+      "sector": "infra"
+    },
+    {
+      "name": "Fivetran",
+      "ats": "greenhouse",
+      "slug": "fivetran",
+      "sector": "infra"
+    },
+    {
+      "name": "ClickHouse",
+      "ats": "ashby",
+      "slug": "clickhouse",
+      "sector": "infra"
+    },
+    {
+      "name": "Supabase",
+      "ats": "ashby",
+      "slug": "supabase",
+      "sector": "infra"
+    },
+    {
+      "name": "Kong",
+      "ats": "ashby",
+      "slug": "kong",
+      "sector": "infra"
+    },
+    {
+      "name": "Snyk",
+      "ats": "ashby",
+      "slug": "snyk",
+      "sector": "infra"
+    },
+    {
+      "name": "Temporal",
+      "ats": "ashby",
+      "slug": "temporal",
+      "sector": "infra"
+    },
+    {
+      "name": "Render",
+      "ats": "ashby",
+      "slug": "render",
+      "sector": "infra"
+    },
+    {
+      "name": "Modal",
+      "ats": "ashby",
+      "slug": "modal",
+      "sector": "infra"
+    },
+    {
+      "name": "Cohere",
+      "ats": "ashby",
+      "slug": "cohere",
+      "sector": "infra"
+    },
+    {
+      "name": "OpenAI",
+      "ats": "ashby",
+      "slug": "openai",
+      "sector": "infra"
+    }
+  ]
+}

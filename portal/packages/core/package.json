@@ -1,0 +1,24 @@
+{
+  "name": "@jobai/portal-core",
+  "version": "0.1.0",
+  "description": "Local API for the JobAI application workspace: tracker, documents, job pipeline and read-only Gmail status sync. Framework-agnostic Fetch handler (Next.js route handlers, Node, Bun).",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" }
+  },
+  "files": ["dist"],
+  "engines": { "node": ">=18.17" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "^5.4.0",
+    "@types/node": "^22.0.0",
+    "@types/bun": "1.3.14"
+  }
+}
