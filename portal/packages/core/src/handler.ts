@@ -5,10 +5,10 @@
 
 import { readFile } from "node:fs/promises"
 import { isAbsolute, join, resolve } from "node:path"
-import { computeStats, listApplications, listPipeline, readPosting } from "./data.js"
+import { computeStats, listApplications, listPipeline, readPosting, type PipelineJob } from "./data.js"
 import { FileDenied, readDocument } from "./files.js"
 import * as gmail from "./gmail.js"
-import { STATUSES, TrackerConflict, updateStatus, type Status } from "./tracker.js"
+import { appendRows, STATUSES, TrackerConflict, updateStatus, type Status } from "./tracker.js"
 import { derived, effectiveRate, PreferencesConflict, PreferencesInvalid, readPreferences, writePreferences } from "./preferences.js"
 import { liveUsdCop } from "./fx.js"
 import { mirror, type JobAISink } from "./sink.js"
@@ -143,6 +143,50 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
     }
   }
 
+  /** Most applications one batch hands to a single Claude session. */
+  const BATCH_MAX = 15
+  type App = Awaited<ReturnType<typeof listApplications>>[number]
+
+  /** One Claude session for many rows: "draft" runs /apply on pending rows, "apply" fills drafted rows' forms. */
+  async function batchPrompt(apps: App[], task: "draft" | "apply"): Promise<string> {
+    if (task === "draft") {
+      return [
+        `Prepara estas ${apps.length} postulaciones del seguimiento, una por una y en este orden.`,
+        "Para cada una sigue el flujo completo de /apply (skill apply): evalúa el fit, prepara el CV y la carta, verifícalos y, al registrarla, cambia esa misma fila de pending a drafted (no agregues otra fila).",
+        "Si una vacante ya cerró o el fit sale malo, no prepares documentos: dímelo y sigue con la siguiente. Al final dame un resumen de cuáles quedaron en drafted y cuáles no, y por qué.",
+        "",
+        ...apps.map((a, i) => `${i + 1}. "${a.role}" de ${a.company} (fila pending del ${a.date}): ${/^https?:\/\//.test(a.source) ? a.source : "sin enlace, usa el anuncio archivado"}`),
+      ].join("\n")
+    }
+    const kits = await Promise.all(apps.map(applyKit))
+    return [
+      `Deja listas estas ${apps.length} postulaciones con Claude in Chrome, una tras otra, cada una en su propia pestaña.`,
+      "Sigue las instrucciones de cada una. No envíes ningún formulario. Cuando una instrucción diga que me avises o me preguntes, anótalo y pasa a la siguiente; no te quedes esperando.",
+      "Al terminar, dame una lista: las pestañas que quedaron listas para que yo dé el clic final, y las que quedaron con dudas o bloqueadas, con el motivo.",
+      ...kits.flatMap((k, i) => ["", `## ${i + 1}. ${k.application.company}: ${k.application.role}`, k.claudePrompt]),
+    ].join("\n")
+  }
+
+  /** Tracker row for a scraped posting moved from the pipeline into follow-up as pending. */
+  function pendingRow(j: PipelineJob, today: string) {
+    const alerts: string[] = []
+    if (j.locationVerdict && j.locationVerdict !== "PASS") alerts.push(`ubicación ${j.locationVerdict}`)
+    if (j.languageGate && j.languageGate !== "PASS") alerts.push(`idioma ${j.languageGate}${j.languageNote ? ` (${j.languageNote.slice(0, 120)})` : ""}`)
+    if (j.rankScore === null) alerts.push("sin puntaje de /rank")
+    const verdict = j.rankVerdict ? `${j.rankVerdict}; ` : ""
+    return {
+      date: today,
+      company: j.company,
+      role: j.title,
+      channel: "portal",
+      status: "pending",
+      fit_rating: j.rankScore === null ? "" : String(j.rankScore),
+      notes: `Vacantes nuevas ${today}: pending - ${verdict}${alerts.length ? alerts.join(", ") : "sin alertas"}`,
+      source: j.url,
+      deadline: j.deadline && /^\d{4}-\d{2}-\d{2}$/.test(j.deadline) ? j.deadline : "",
+    }
+  }
+
   const writeAllowed = (req: Request): Response | null => {
     const token = typeof opts.token === "function" ? opts.token() : opts.token
     if (token && req.headers.get("x-jobai-token") !== token) return fail(401, "missing or wrong X-JobAI-Token", "UNAUTHORIZED")
@@ -180,6 +224,20 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
       if (m === "GET" && path === "/pipeline") {
         const { preferences } = await readPreferences(root)
         return json({ jobs: await listPipeline(root, [...(opts.excludeCompanies ?? []), ...preferences.companies.excluded]) })
+      }
+      // Move scraped postings into follow-up as pending rows: body { keys: [...] } or { all: true }.
+      if (m === "POST" && path === "/pipeline/track") {
+        const denied = writeAllowed(req)
+        if (denied) return denied
+        const body = (await req.json().catch(() => ({}))) as { keys?: unknown; all?: boolean }
+        const keys = Array.isArray(body.keys) ? body.keys.filter((k): k is string => typeof k === "string") : []
+        if (!body.all && !keys.length) return fail(400, "body needs { keys: [...] } or { all: true }", "BAD_REQUEST")
+        const { preferences } = await readPreferences(root)
+        const jobs = (await listPipeline(root, [...(opts.excludeCompanies ?? []), ...preferences.companies.excluded])).filter((j) => body.all || keys.includes(j.key))
+        const today = new Date().toISOString().slice(0, 10)
+        const res = await appendRows(root, jobs.map((j) => pendingRow(j, today)))
+        const mirrorError = res.added.length ? await syncApps({ origin: "portal", note: `${res.added.length} vacantes pasadas a seguimiento` }) : null
+        return json({ added: res.added.length, skipped: res.skipped, mirrorError })
       }
       if (m === "GET" && path === "/files") {
         const p = url.searchParams.get("path") ?? ""
@@ -272,6 +330,27 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
         })
         const mirrorError = await syncApps({ origin: "portal", note: body.note ? String(body.note).slice(0, 200) : undefined })
         return json({ application: row, mirrorError })
+      }
+      // Many rows in one Claude session: body { ids, task: "draft" | "apply", launch? }.
+      // draft takes pending rows, apply takes drafted rows; others are skipped and reported.
+      if (m === "POST" && path === "/applications/batch") {
+        const denied = writeAllowed(req)
+        if (denied) return denied
+        const body = (await req.json().catch(() => ({}))) as { ids?: unknown; task?: string; launch?: boolean }
+        const task = body.task === "draft" || body.task === "apply" ? body.task : null
+        const ids = Array.isArray(body.ids) ? body.ids.filter((i): i is string => typeof i === "string") : []
+        if (!task || !ids.length) return fail(400, 'body needs { ids: [...], task: "draft" | "apply" }', "BAD_REQUEST")
+        if (ids.length > BATCH_MAX) return fail(400, `at most ${BATCH_MAX} applications per batch`, "BAD_REQUEST")
+        const want = task === "draft" ? "pending" : "drafted"
+        const all = await listApplications(root)
+        const apps = ids.map((id) => all.find((a) => a.id === id)).filter((a): a is App => Boolean(a) && a!.status === want)
+        if (!apps.length) return fail(400, `none of the selected rows is ${want}`, "BAD_REQUEST")
+        const prompt = await batchPrompt(apps, task)
+        if (body.launch) {
+          if (!opts.launchClaude) return fail(501, "this server cannot start Claude Code: copy the instruction instead", "LAUNCH_UNAVAILABLE")
+          await opts.launchClaude(prompt, root, task)
+        }
+        return json({ prompt, count: apps.length, skipped: ids.length - apps.length, launched: Boolean(body.launch), canLaunch: Boolean(opts.launchClaude) })
       }
       if (seg[0] === "applications" && seg[2] === "apply-launch" && seg.length === 3 && m === "POST") {
         const denied = writeAllowed(req)

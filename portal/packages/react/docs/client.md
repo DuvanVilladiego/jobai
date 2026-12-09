@@ -19,6 +19,8 @@ Dentro de un proveedor, pídelo con `useJobAIClient()`. Después de escribir, ll
 | `applyKit(id)` | `GET /applications/:id/apply-kit` | |
 | `fileUrl(path, download?)` | URL de `GET /files` | |
 | `pipeline()` | `GET /pipeline` | |
+| `trackPipeline(keys \| "all")` (pasa vacantes nuevas al seguimiento como `pending`) | `POST /pipeline/track` | sí |
+| `batch(ids, task, launch)` (`task` `draft` o `apply`; varias filas en una sola sesión de Claude Code) | `POST /applications/batch` | sí |
 | `preferences()` | `GET /preferences` | |
 | `savePreferences(prefs, expectUpdatedAt)` | `PUT /preferences` | sí |
 | `fx(refresh?)` | `GET /fx` | |

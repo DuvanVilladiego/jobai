@@ -165,6 +165,18 @@ Chrome fills the form in your own browser and stops before submitting; you press
 submit, then **Marcar como enviada** moves the row from `drafted` to `applied`
 with today's date.
 
+## New postings and block actions
+
+**Vacantes nuevas** lists the `/scrape` postings that are not in the tracker yet.
+**Pasar a seguimiento** (selected) or **Pasar todas** appends each one to
+`job_search_tracker.csv` as a `pending` row (rank score, link and veto alerts
+included) and removes it from that list. In **Postulaciones**, tick several rows to
+act on them at once, up to 15 per block: **Preparar postulaciones** opens one
+Claude Code session (Sonnet) that runs `/apply` on every `pending` row and moves
+each to `drafted`; **Aplicar con Claude** opens one Claude in Chrome session (Haiku)
+that fills every `drafted` row's form in its own tab without submitting;
+**Descartar** sets the `pending` rows to `discarded`.
+
 ## Develop
 
 ```bash

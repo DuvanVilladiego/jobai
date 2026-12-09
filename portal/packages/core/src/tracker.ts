@@ -109,3 +109,53 @@ export async function updateStatus(root: string, ch: StatusChange): Promise<Trac
   for (const f of FIELDS) row[f] = col(f) >= 0 ? (fields[col(f)] ?? "") : ""
   return row
 }
+
+/** Same posting already tracked: same posting URL, or same company and role. */
+export function sameJob(a: { company: string; role: string; source: string }, b: { company: string; role: string; source: string }): boolean {
+  const url = (s: string) => s.trim().replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase()
+  if (url(a.source) && url(a.source) === url(b.source)) return true
+  const k = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ")
+  return k(a.company) === k(b.company) && k(a.role) === k(b.role)
+}
+
+/**
+ * Append new rows at the end of the tracker, in its header order, leaving every
+ * existing byte untouched. Rows matching one already tracked (sameJob) are skipped.
+ */
+export async function appendRows(root: string, rows: Partial<Record<Field, string>>[]): Promise<{ added: TrackerRow[]; skipped: number }> {
+  const path = trackerPath(root)
+  const text = await readFile(path, "utf-8")
+  const recs = parseCsv(text)
+  if (!recs.length) throw new TrackerConflict("the tracker has no header row")
+  const header = recs[0].fields.map((h) => h.trim())
+  for (const f of ["company", "role", "status"] as Field[]) {
+    if (!header.includes(f)) throw new TrackerConflict(`tracker header has no "${f}" column`)
+  }
+  const at = (rec: { fields: string[] }, f: Field) => (header.indexOf(f) >= 0 ? rec.fields[header.indexOf(f)] ?? "" : "")
+  const known = recs.slice(1).map((r) => ({ company: at(r, "company"), role: at(r, "role"), source: at(r, "source") }))
+  const eol = text.includes("\r\n") ? "\r\n" : "\n"
+  const added: TrackerRow[] = []
+  let skipped = 0
+  let out = ""
+  for (const r of rows) {
+    const job = { company: r.company ?? "", role: r.role ?? "", source: r.source ?? "" }
+    if (!job.company.trim() || !job.role.trim()) throw new TrackerConflict("every new row needs company and role")
+    if (r.status && !(STATUSES as readonly string[]).includes(r.status)) throw new TrackerConflict(`unknown status "${r.status}"`)
+    if (known.some((k) => sameJob(k, job))) {
+      skipped++
+      continue
+    }
+    known.push(job)
+    const clean = (v: string | undefined) => (v ?? "").replace(/[\r\n]+/g, " ").trim()
+    out += csvLine(header.map((h) => clean(r[h as Field]))) + eol
+    const row = { id: String(recs.length - 1 + added.length + 1) } as TrackerRow
+    for (const f of FIELDS) row[f] = clean(r[f])
+    added.push(row)
+  }
+  if (!added.length) return { added, skipped }
+  const base = text.length && !text.endsWith("\n") ? text + eol : text
+  const tmp = `${path}.tmp-${process.pid}`
+  await writeFile(tmp, base + out, "utf-8")
+  await rename(tmp, path)
+  return { added, skipped }
+}

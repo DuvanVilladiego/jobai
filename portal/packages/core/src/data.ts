@@ -4,7 +4,7 @@
 
 import { readFile, readdir, stat } from "node:fs/promises"
 import { join } from "node:path"
-import { FINAL, normalizeStatus, readTracker, type TrackerRow } from "./tracker.js"
+import { FINAL, normalizeStatus, readTracker, sameJob, type TrackerRow } from "./tracker.js"
 
 export type Bucket = "Pending" | "Drafted" | "Active" | "Interview" | "Offer" | "Hired" | "Rejected/Closed" | "Discarded"
 
@@ -183,10 +183,23 @@ export interface PipelineJob {
   strengths: string[]
   gaps: string[]
   notes: string | null
+  /** /rank veto verdicts: PASS, FAIL or FLAG (null when not ranked). */
+  locationVerdict: string | null
+  languageGate: string | null
+  languageNote: string | null
 }
 
-/** Scraped jobs not yet expired or skipped, best first. Companies in `exclude` are never listed. */
+/**
+ * Scraped jobs not yet expired or skipped and not already in the tracker, best first.
+ * Companies in `exclude` are never listed.
+ */
 export async function listPipeline(root: string, exclude: string[] = []): Promise<PipelineJob[]> {
+  let tracked: { company: string; role: string; source: string }[] = []
+  try {
+    tracked = (await readTracker(root)).rows
+  } catch {
+    // no tracker yet: nothing to hide
+  }
   let seen: Record<string, any> = {}
   try {
     seen = JSON.parse(await readFile(join(root, "job_scraper", "seen_jobs.json"), "utf-8")).seen ?? {}
@@ -197,6 +210,7 @@ export async function listPipeline(root: string, exclude: string[] = []): Promis
   return Object.entries(seen)
     .filter(([, v]) => v && ["new", "ranked"].includes(v.status))
     .filter(([, v]) => !ex.some((e) => String(v.company ?? "").toLowerCase().includes(e)))
+    .filter(([, v]) => !tracked.some((t) => sameJob(t, { company: String(v.company ?? ""), role: String(v.title ?? ""), source: String(v.url ?? "") })))
     .map(([key, v]) => ({
       key,
       title: String(v.title ?? ""),
@@ -214,6 +228,9 @@ export async function listPipeline(root: string, exclude: string[] = []): Promis
       strengths: Array.isArray(v.strengths) ? v.strengths : [],
       gaps: Array.isArray(v.gaps) ? v.gaps : [],
       notes: v.notes ?? null,
+      locationVerdict: v.location_verdict ?? (/^(PASS|FAIL|FLAG)$/.test(String(v.location ?? "")) ? v.location : null),
+      languageGate: v.language_gate ?? null,
+      languageNote: v.language_note ?? null,
     }))
     .sort((a, b) => (b.rankScore ?? -1) - (a.rankScore ?? -1) || (b.firstSeen ?? "").localeCompare(a.firstSeen ?? ""))
 }

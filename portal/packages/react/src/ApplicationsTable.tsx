@@ -1,11 +1,13 @@
 "use client"
 
-// Table of tracked applications with status/sector/text filters. Docs: docs/applications-table.md
+// Table of tracked applications with status/sector/text filters, and block actions on the
+// selected rows (prepare many pending rows, apply to many drafted rows, discard).
+// Docs: docs/applications-table.md
 
 import { useState, type ReactNode } from "react"
 import type { Application, JobAIClient } from "./api.js"
 import { ApplicationDrawer } from "./ApplicationDrawer.js"
-import { Scope, useApplications } from "./context.js"
+import { Scope, useApplications, useJobAIClient } from "./context.js"
 import { STATUS_COLORS } from "./styles.js"
 
 export type ApplicationColumn = "date" | "company" | "role" | "sector" | "status" | "fit" | "docs" | "notes"
@@ -37,17 +39,94 @@ export interface ApplicationsTableProps {
   columns?: ApplicationColumn[]
   /** Show the status/sector/search filters (default true). */
   filters?: boolean
+  /**
+   * Checkboxes and block actions (Preparar / Aplicar con Claude / Descartar on many rows).
+   * Default: on when the table loads its own rows; needs a provider or `client`.
+   */
+  bulk?: boolean
   client?: JobAIClient
   className?: string
 }
 
-export function ApplicationsTable({ apps, onOpen, columns = APPLICATION_COLUMNS, filters = true, client, className }: ApplicationsTableProps) {
+/** Most rows one Claude session takes (the server enforces the same limit). */
+export const BATCH_MAX = 15
+
+function BulkBar({ selected, client, onDone }: { selected: Application[]; client?: JobAIClient; onDone: (clear: boolean) => void }) {
+  const c = useJobAIClient(client)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const pending = selected.filter((a) => a.status === "pending")
+  const drafted = selected.filter((a) => a.status === "drafted")
+
+  const run = async (rows: Application[], task: "draft" | "apply") => {
+    const ids = rows.slice(0, BATCH_MAX).map((a) => a.id)
+    const extra = rows.length > BATCH_MAX ? ` Solo van las primeras ${BATCH_MAX}; lanza el resto en otro bloque.` : ""
+    setBusy(true)
+    setMsg(null)
+    try {
+      const r = await c.batch(ids, task, true)
+      setMsg({ ok: true, text: `Claude Code se abrió en una ventana nueva con ${r.count} vacante${r.count === 1 ? "" : "s"} (${task === "draft" ? "preparar CV y carta" : "llenar formularios sin enviar"}).${extra}` })
+      onDone(false)
+    } catch (e) {
+      const err = e as Error
+      if (/LAUNCH|cannot start/i.test(err.message)) {
+        const r = await c.batch(ids, task, false)
+        await navigator.clipboard?.writeText(r.prompt)
+        setMsg({ ok: true, text: `Este servidor no puede abrir Claude Code: copié la instrucción para ${r.count} vacantes. Pégala en Claude Code.${extra}` })
+      } else setMsg({ ok: false, text: err.message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const discard = async () => {
+    if (!window.confirm(`¿Descartar ${pending.length} vacante${pending.length === 1 ? "" : "s"} pendiente${pending.length === 1 ? "" : "s"}?`)) return
+    setBusy(true)
+    setMsg(null)
+    let done = 0
+    const failed: string[] = []
+    for (const a of pending) {
+      try {
+        await c.setStatus(a, "discarded", "descartada en bloque")
+        done++
+      } catch {
+        failed.push(a.company)
+      }
+    }
+    setBusy(false)
+    setMsg({ ok: !failed.length, text: `${done} descartada${done === 1 ? "" : "s"}.${failed.length ? ` No se pudo con: ${failed.join(", ")} (recarga e inténtalo de nuevo).` : ""}` })
+    onDone(false)
+  }
+
+  return (
+    <div className="jobai-bulk">
+      <div className="jobai-filters" style={{ alignItems: "center" }}>
+        <b>{selected.length} seleccionada{selected.length === 1 ? "" : "s"}</b>
+        <button className="jobai-btn primary" disabled={busy || !pending.length} onClick={() => run(pending, "draft")} title="Una sola sesión de Claude Code corre /apply en cada una y las deja en drafted">
+          Preparar postulaciones ({pending.length})
+        </button>
+        <button className="jobai-btn primary" disabled={busy || !drafted.length} onClick={() => run(drafted, "apply")} title="Una sola sesión de Claude Code con el navegador llena cada formulario, sin enviarlo">
+          Aplicar con Claude ({drafted.length})
+        </button>
+        <button className="jobai-btn danger" disabled={busy || !pending.length} onClick={discard}>
+          Descartar ({pending.length})
+        </button>
+        <button className="jobai-btn" disabled={busy} onClick={() => onDone(true)}>Quitar selección</button>
+      </div>
+      {msg && <div className={msg.ok ? "jobai-ok" : "jobai-err"}>{msg.text}</div>}
+    </div>
+  )
+}
+
+export function ApplicationsTable({ apps, onOpen, columns = APPLICATION_COLUMNS, filters = true, bulk, client, className }: ApplicationsTableProps) {
   const loaded = useApplications(client, { enabled: !apps })
   const list = apps ?? loaded.applications
   const [bucket, setBucket] = useState("")
   const [sector, setSector] = useState("")
   const [q, setQ] = useState("")
   const [open, setOpen] = useState<Application | null>(null)
+  const [sel, setSel] = useState<Set<string>>(new Set())
+  const withBulk = bulk ?? !apps
   const current = open ? list.find((a) => a.id === open.id) ?? open : null
 
   const sectors = [...new Set(list.map((a) => a.sector || "Sin sector"))].sort()
@@ -57,6 +136,14 @@ export function ApplicationsTable({ apps, onOpen, columns = APPLICATION_COLUMNS,
     .filter((a) => !q || `${a.company} ${a.role} ${a.sector}`.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => b.date.localeCompare(a.date) || a.company.localeCompare(b.company))
   const openRow = onOpen ?? setOpen
+  const selected = list.filter((a) => sel.has(a.id))
+  const allSel = rows.length > 0 && rows.every((a) => sel.has(a.id))
+  const toggle = (id: string) => setSel((s) => {
+    const n = new Set(s)
+    if (n.has(id)) n.delete(id)
+    else n.add(id)
+    return n
+  })
 
   return (
     <Scope className={className}>
@@ -74,21 +161,41 @@ export function ApplicationsTable({ apps, onOpen, columns = APPLICATION_COLUMNS,
           <input type="search" placeholder="Empresa, rol o sector" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" />
         </div>
       )}
+      {withBulk && selected.length > 0 && (
+        <BulkBar
+          selected={selected}
+          client={client}
+          onDone={(clear) => {
+            if (clear) setSel(new Set())
+            if (!apps) loaded.reload()
+          }}
+        />
+      )}
       <div className="jobai-tablewrap">
         <table>
           <thead>
-            <tr>{columns.map((c) => <th key={c}>{HEADERS[c]}</th>)}</tr>
+            <tr>
+              {withBulk && (
+                <th><input type="checkbox" aria-label="Seleccionar las filas visibles" checked={allSel} onChange={() => setSel(allSel ? new Set() : new Set(rows.map((a) => a.id)))} /></th>
+              )}
+              {columns.map((c) => <th key={c}>{HEADERS[c]}</th>)}
+            </tr>
           </thead>
           <tbody>
             {rows.map((a) => (
               <tr key={a.id} className="jobai-click" onClick={() => openRow(a)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && openRow(a)}>
+                {withBulk && (
+                  <td onClick={(e) => e.stopPropagation()}>
+                    <input type="checkbox" aria-label={`Seleccionar ${a.company}`} checked={sel.has(a.id)} onChange={() => toggle(a.id)} onKeyDown={(e) => e.stopPropagation()} />
+                  </td>
+                )}
                 {columns.map((c) => (
                   <td key={c} className={c === "notes" ? "jobai-muted" : undefined} title={c === "notes" ? a.notes : undefined}>{cell(a, c)}</td>
                 ))}
               </tr>
             ))}
             {!rows.length && (
-              <tr><td colSpan={columns.length} className="jobai-muted">{!apps && loaded.loading ? "Cargando…" : "Sin resultados."}</td></tr>
+              <tr><td colSpan={columns.length + (withBulk ? 1 : 0)} className="jobai-muted">{!apps && loaded.loading ? "Cargando…" : "Sin resultados."}</td></tr>
             )}
           </tbody>
         </table>

@@ -16,9 +16,20 @@ La tabla de postulaciones del tracker, con filtros por estado y sector y una bú
 | `onOpen` | `(app) => void` | abre el panel lateral | Qué hacer al abrir una fila. |
 | `columns` | `ApplicationColumn[]` | todas | Columnas y su orden. |
 | `filters` | `boolean` | `true` | Muestra los filtros. |
+| `bulk` | `boolean` | `true` si la tabla carga sus filas | Casillas de selección y acciones en bloque. Necesita proveedor o `client`. |
 | `client` | `JobAIClient` | — | Para usarla sin proveedor. |
 | `className` | `string` | — | Se añade a la raíz. |
 
 Columnas (`APPLICATION_COLUMNS`): `date`, `company`, `role`, `sector`, `status`, `fit`, `docs` (PDFs compilados de 2), `notes` (recortadas a 80 caracteres; el texto completo va en el tooltip).
 
-**Endpoint:** `GET /applications`. Cuando el panel lateral cambia un estado, la tabla se actualiza sola.
+## Acciones en bloque
+
+Marca varias filas (la casilla del encabezado marca las visibles con los filtros actuales) y aparece una barra:
+
+- **Preparar postulaciones**: toma las filas `pending` y abre una sola sesión de Claude Code (Sonnet) que corre `/apply` en cada una, en orden; cada fila pasa a `drafted`.
+- **Aplicar con Claude**: toma las filas `drafted` y abre una sola sesión de Claude Code con el navegador (Haiku) que llena cada formulario en su propia pestaña, sin enviar ninguno, y al final lista cuáles quedaron listos.
+- **Descartar**: pasa las filas `pending` a `discarded`, una por una, tras confirmar.
+
+Cada bloque admite hasta `BATCH_MAX` (15) filas; las demás se ignoran y se avisa. Si el servidor no puede abrir Claude Code, la instrucción se copia al portapapeles.
+
+**Endpoint:** `GET /applications`; las acciones usan `POST /applications/batch` y `POST /applications/:id/status`. Cuando el panel lateral cambia un estado, la tabla se actualiza sola.

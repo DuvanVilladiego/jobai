@@ -173,6 +173,47 @@ describe("http handler", () => {
   })
 })
 
+describe("pipeline to follow-up, and batches", () => {
+  const seen = {
+    seen: {
+      a: { title: "Solution Architect", company: "Banco Uno", url: "https://jobs.example/1", status: "ranked", rank_score: 80, rank_verdict: "strong fit", location_verdict: "PASS", language_gate: "PASS", deadline: "2027-01-10" },
+      b: { title: "Backend Engineer", company: "Pagos Dos", url: "https://jobs.example/2", status: "ranked", rank_score: 55, location_verdict: "FLAG", language_gate: "PASS" },
+      c: { title: "Java Software Engineer", company: "Acme", url: "https://x/2", status: "ranked", rank_score: 70 },
+      d: { title: "Old", company: "Gone", url: "https://jobs.example/4", status: "expired" },
+    },
+  }
+  const post = (h: ReturnType<typeof createJobAIHandler>, path: string, body: unknown) =>
+    h(new Request(`http://127.0.0.1:4317/api/jobai${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }))
+
+  test("tracked postings leave the pipeline; moving appends pending rows and keeps existing bytes", async () => {
+    mkdirSync(join(root, "job_scraper"))
+    writeFileSync(join(root, "job_scraper", "seen_jobs.json"), JSON.stringify(seen))
+    const h = createJobAIHandler({ root, basePath: "/api/jobai" })
+    const list = async () => ((await (await h(new Request("http://127.0.0.1:4317/api/jobai/pipeline"))).json()) as { jobs: { key: string }[] }).jobs.map((j) => j.key)
+    expect(await list()).toEqual(["a", "b"]) // c is already tracked (same URL), d expired
+    const r = await post(h, "/pipeline/track", { all: true })
+    expect(((await r.json()) as { added: number }).added).toBe(2)
+    expect(await list()).toEqual([])
+    const after = readFileSync(join(root, "job_search_tracker.csv"), "utf-8")
+    expect(after.startsWith(TRACKER)).toBe(true)
+    const { rows } = await readTracker(root)
+    expect(rows.length).toBe(5)
+    expect(rows[3]).toMatchObject({ company: "Banco Uno", status: "pending", fit_rating: "80", source: "https://jobs.example/1", deadline: "2027-01-10" })
+    expect(rows[4].notes).toContain("ubicación FLAG")
+    expect(((await (await post(h, "/pipeline/track", { all: true })).json()) as { added: number }).added).toBe(0)
+  })
+
+  test("batch takes only rows in the right status", async () => {
+    const h = createJobAIHandler({ root, basePath: "/api/jobai" })
+    const ok = await post(h, "/applications/batch", { ids: ["1", "2"], task: "apply" })
+    const body = (await ok.json()) as { count: number; skipped: number; prompt: string; launched: boolean }
+    expect(body).toMatchObject({ count: 1, skipped: 1, launched: false })
+    expect(body.prompt).toContain("## 1. Acme: Java Software Engineer")
+    expect((await post(h, "/applications/batch", { ids: ["2"], task: "draft" })).status).toBe(400)
+    expect((await post(h, "/applications/batch", { ids: ["2"], task: "apply", launch: true })).status).toBe(501)
+  })
+})
+
 describe("preferences", () => {
   test("defaults when the file is missing, then save, conflict and history", async () => {
     const { readPreferences, writePreferences, derived } = await import("./preferences.js")

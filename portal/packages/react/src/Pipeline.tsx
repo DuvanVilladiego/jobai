@@ -1,10 +1,11 @@
 "use client"
 
-// Jobs found by /scrape that have no application yet. Docs: docs/pipeline.md
+// Jobs found by /scrape that are not in the tracker yet. Select some (or all) and move
+// them to follow-up as pending rows. Docs: docs/pipeline.md
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import type { JobAIClient, PipelineJob } from "./api.js"
-import { Scope, useJobAIClient } from "./context.js"
+import { Scope, useJobAIClient, useNotifyChanged } from "./context.js"
 
 export interface PipelineProps {
   client?: JobAIClient
@@ -13,41 +14,104 @@ export interface PipelineProps {
   intro?: boolean
   /** Show at most this many jobs (default: all). */
   limit?: number
+  /** Show the checkboxes and the "move to follow-up" buttons (default true). */
+  actions?: boolean
 }
 
-export function Pipeline({ client, className, intro = true, limit }: PipelineProps) {
+const alertOf = (j: PipelineJob): string | null => {
+  const a: string[] = []
+  if (j.locationVerdict && j.locationVerdict !== "PASS") a.push(`Ubicación ${j.locationVerdict}`)
+  if (j.languageGate && j.languageGate !== "PASS") a.push(`Idioma ${j.languageGate}`)
+  return a.length ? a.join(" · ") : null
+}
+
+export function Pipeline({ client, className, intro = true, limit, actions = true }: PipelineProps) {
   const c = useJobAIClient(client)
+  const changed = useNotifyChanged()
   const [jobs, setJobs] = useState<PipelineJob[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  useEffect(() => {
+  const [sel, setSel] = useState<Set<string>>(new Set())
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  const load = useCallback(() => {
     c.pipeline().then((r) => setJobs(r.jobs)).catch((e) => setErr(String(e.message ?? e)))
   }, [c])
-  if (err) return <Scope className={className}><div className="jobai-err">{err}</div></Scope>
+  useEffect(load, [load])
+
+  const track = async (keys: string[] | "all") => {
+    setBusy(true)
+    setMsg(null)
+    setErr(null)
+    try {
+      const r = await c.trackPipeline(keys)
+      setMsg(`${r.added} vacante${r.added === 1 ? "" : "s"} pasada${r.added === 1 ? "" : "s"} a Postulaciones como pending.${r.skipped ? ` ${r.skipped} ya estaban.` : ""} Desde allí puedes prepararlas o aplicar en bloque.`)
+      setSel(new Set())
+      load()
+      changed()
+    } catch (e) {
+      setErr(String((e as Error).message ?? e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (err && !jobs) return <Scope className={className}><div className="jobai-err">{err}</div></Scope>
   if (!jobs) return <Scope className={className}><p className="jobai-muted">Cargando…</p></Scope>
   const shown = limit ? jobs.slice(0, limit) : jobs
+  const allSel = shown.length > 0 && shown.every((j) => sel.has(j.key))
+  const toggle = (k: string) => setSel((s) => {
+    const n = new Set(s)
+    if (n.has(k)) n.delete(k)
+    else n.add(k)
+    return n
+  })
   return (
     <Scope className={className}>
       {intro && (
         <p className="jobai-muted" style={{ marginTop: 0 }}>
-          Vacantes encontradas por /scrape que aún no tienen postulación. Para preparar CV y carta de una, pídeselo a Claude Code con su enlace.
+          Vacantes encontradas por /scrape que aún no están en el seguimiento. Pásalas a Postulaciones como <b>pending</b> y desde allí prepara o aplica varias a la vez.
         </p>
+      )}
+      {err && <div className="jobai-err">{err}</div>}
+      {msg && <p className="jobai-ok">{msg}</p>}
+      {actions && jobs.length > 0 && (
+        <div className="jobai-filters">
+          <button className="jobai-btn primary" disabled={busy || !sel.size} onClick={() => track([...sel])}>
+            Pasar a seguimiento ({sel.size})
+          </button>
+          <button className="jobai-btn" disabled={busy} onClick={() => track("all")}>
+            Pasar todas ({jobs.length})
+          </button>
+        </div>
       )}
       <div className="jobai-tablewrap">
         <table>
-          <thead><tr><th>Puntaje</th><th>Empresa</th><th>Vacante</th><th>Ubicación</th><th>Vista</th><th>Portal</th><th></th></tr></thead>
+          <thead>
+            <tr>
+              {actions && (
+                <th><input type="checkbox" aria-label="Seleccionar todas" checked={allSel} onChange={() => setSel(allSel ? new Set() : new Set(shown.map((j) => j.key)))} /></th>
+              )}
+              <th>Puntaje</th><th>Empresa</th><th>Vacante</th><th>Ubicación</th><th>Vista</th><th>Portal</th><th></th>
+            </tr>
+          </thead>
           <tbody>
             {shown.map((j) => (
               <tr key={j.key}>
+                {actions && <td><input type="checkbox" aria-label={`Seleccionar ${j.company}`} checked={sel.has(j.key)} onChange={() => toggle(j.key)} /></td>}
                 <td>{j.rankScore ?? (j.fit ? `fit ${j.fit}` : "—")}</td>
                 <td><b>{j.company}</b></td>
-                <td>{j.title}{j.gaps.length ? <div className="jobai-muted" title={j.gaps.join("\n")}>Brechas: {j.gaps[0]}</div> : null}</td>
-                <td>{j.location ?? "—"}</td>
+                <td>
+                  {j.title}
+                  {alertOf(j) && <div className="jobai-muted" title={j.languageNote ?? undefined}>⚠ {alertOf(j)}</div>}
+                  {j.gaps.length ? <div className="jobai-muted" title={j.gaps.join("\n")}>Brechas: {j.gaps[0]}</div> : null}
+                </td>
+                <td>{j.location && !/^(PASS|FAIL|FLAG)$/.test(j.location) ? j.location : "—"}</td>
                 <td>{j.firstSeen ?? "—"}</td>
                 <td className="jobai-muted">{j.portal ?? "—"}</td>
                 <td>{/^https?:\/\//.test(j.url) && <a className="jobai-btn" href={j.url} target="_blank" rel="noopener noreferrer">Ver</a>}</td>
               </tr>
             ))}
-            {!shown.length && <tr><td colSpan={7} className="jobai-muted">No hay vacantes pendientes. Corre /scrape.</td></tr>}
+            {!shown.length && <tr><td colSpan={actions ? 8 : 7} className="jobai-muted">No hay vacantes nuevas: todas están en el seguimiento. Corre /scrape para buscar más.</td></tr>}
           </tbody>
         </table>
       </div>

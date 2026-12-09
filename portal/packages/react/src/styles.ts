@@ -54,5 +54,6 @@ export const CSS = `
 .jobai-pre{white-space:pre-wrap;font-size:13px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px;max-height:420px;overflow:auto;margin:0}
 .jobai-doc{width:100%;height:640px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
 .jobai-err{background:#fef2f2;color:#991b1b;border:1px solid #fecaca;padding:8px 12px;border-radius:8px;margin-bottom:10px}
+.jobai-bulk{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px 10px 0;margin-bottom:10px}
 .jobai-ok{background:#f0fdf4;color:#166534;border:1px solid #bbf7d0;padding:8px 12px;border-radius:8px;margin-bottom:10px}
 `

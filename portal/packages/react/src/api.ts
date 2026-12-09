@@ -65,6 +65,9 @@ export interface PipelineJob {
   strengths: string[]
   gaps: string[]
   notes: string | null
+  locationVerdict: string | null
+  languageGate: string | null
+  languageNote: string | null
 }
 
 export interface Proposal {
@@ -238,6 +241,23 @@ export class JobAIClient {
   }
   pipeline() {
     return this.call<{ jobs: PipelineJob[] }>("/pipeline")
+  }
+  /** Moves scraped postings into follow-up as pending rows (keys, or every posting with all). */
+  trackPipeline(keys: string[] | "all") {
+    return this.call<{ added: number; skipped: number }>("/pipeline/track", {
+      method: "POST",
+      body: JSON.stringify(keys === "all" ? { all: true } : { keys }),
+    })
+  }
+  /**
+   * Many rows in one Claude session: "draft" runs /apply on pending rows, "apply" fills drafted rows' forms.
+   * With launch it opens Claude Code on the server's machine; without it, only returns the instruction.
+   */
+  batch(ids: string[], task: "draft" | "apply", launch: boolean) {
+    return this.call<{ prompt: string; count: number; skipped: number; launched: boolean; canLaunch: boolean }>("/applications/batch", {
+      method: "POST",
+      body: JSON.stringify({ ids, task, launch }),
+    })
   }
   gmailStatus() {
     return this.call<{ connected: boolean; accounts: string[]; pending: number; scan: GmailScanJob | null }>("/gmail/status")

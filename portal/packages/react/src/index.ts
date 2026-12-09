@@ -18,7 +18,7 @@ export {
 } from "./context.js"
 
 // Applications
-export { ApplicationsTable, APPLICATION_COLUMNS, type ApplicationColumn, type ApplicationsTableProps } from "./ApplicationsTable.js"
+export { ApplicationsTable, APPLICATION_COLUMNS, BATCH_MAX, type ApplicationColumn, type ApplicationsTableProps } from "./ApplicationsTable.js"
 export { ApplicationDrawer, type ApplicationDrawerProps } from "./ApplicationDrawer.js"
 
 // Dashboard and charts
