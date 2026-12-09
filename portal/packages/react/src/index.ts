@@ -1,6 +1,6 @@
 "use client"
 
-// @jobai/portal-react: use the ready-made <JobAIPortal>, or build your own panel
+// jobai-portal-react: use the ready-made <JobAIPortal>, or build your own panel
 // from the pieces below inside a <JobAIProvider>. One doc per component: docs/README.md
 
 // Ready-made panel

@@ -1,4 +1,4 @@
-# @jobai/portal-react: componentes
+# jobai-portal-react: componentes
 
 Hay dos formas de usar la librería:
 
@@ -10,7 +10,7 @@ El panel hecho está construido solo con las piezas públicas, así que todo lo 
 ## Inicio rápido
 
 ```tsx
-import { JobAIPortal } from "@jobai/portal-react"
+import { JobAIPortal } from "jobai-portal-react"
 
 export default function Page() {
   return <JobAIPortal apiBase="/api/jobai" />
@@ -20,7 +20,7 @@ export default function Page() {
 ## Panel propio
 
 ```tsx
-import { JobAIProvider, StatCards, FunnelChart, ApplicationsTable, Pipeline, RefreshButton } from "@jobai/portal-react"
+import { JobAIProvider, StatCards, FunnelChart, ApplicationsTable, Pipeline, RefreshButton } from "jobai-portal-react"
 
 export default function MiPanel() {
   return (

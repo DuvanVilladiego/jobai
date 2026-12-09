@@ -3,7 +3,7 @@
 El panel hecho: encabezado con **Sincronizar BD** y **Actualizar**, y seis pestañas (Tablero, Postulaciones, Vacantes nuevas, Correo, Preferencias, Perfil). Por dentro usa solo los componentes públicos de la librería.
 
 ```tsx
-import { JobAIPortal } from "@jobai/portal-react"
+import { JobAIPortal } from "jobai-portal-react"
 
 <JobAIPortal apiBase="/api/jobai" token={token} />
 ```
@@ -36,7 +36,7 @@ Solo algunas pestañas, con otros nombres:
 Una pestaña propia, hecha con piezas de la librería:
 
 ```tsx
-import { JobAIPortal, FunnelChart, Pipeline } from "@jobai/portal-react"
+import { JobAIPortal, FunnelChart, Pipeline } from "jobai-portal-react"
 
 <JobAIPortal
   apiBase="/api/jobai"

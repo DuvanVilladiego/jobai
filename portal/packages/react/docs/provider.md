@@ -3,7 +3,7 @@
 Conecta los componentes con el servidor de JobAI (`@jobai/portal-core`). También guarda una copia compartida de las postulaciones e inyecta los estilos.
 
 ```tsx
-import { JobAIProvider } from "@jobai/portal-react"
+import { JobAIProvider } from "jobai-portal-react"
 
 <JobAIProvider apiBase="/api/jobai" token={token}>
   {/* cualquier componente de la librería, en cualquier parte del árbol */}

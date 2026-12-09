@@ -3,7 +3,7 @@
 `Dashboard` reúne `StatCards` arriba y cuatro gráficos en una cuadrícula de dos columnas. Cada pieza también se puede usar sola.
 
 ```tsx
-import { Dashboard, StatCards, StatusChart, SectorChart, ChannelChart, FunnelChart } from "@jobai/portal-react"
+import { Dashboard, StatCards, StatusChart, SectorChart, ChannelChart, FunnelChart } from "jobai-portal-react"
 
 <Dashboard />                                   // completo
 <StatCards />                                   // solo los contadores
