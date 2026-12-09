@@ -237,10 +237,13 @@ Actualizar JobAI no obliga a recompilar el panel.
 1. Registra el protocolo una sola vez (Windows, sin permisos de administrador): `cd portal && bun run launcher:install`.
    Repítelo si mueves la carpeta o reinstalas bun; `bun run launcher:uninstall` lo quita.
 2. El panel genera en el navegador una clave aleatoria y abre `jobai://start?token=<clave>`. Windows ejecuta
-   `server/launch.ts` sin ventana: si el servidor está apagado lo arranca con esa clave y `--idle`; si ya corre,
+   `server/launch.ts` sin ventana: si el servidor está apagado lo arranca con esa clave; si ya corre,
    le entrega la clave nueva mediante una llave de control local (`portal/.secrets/control.key`, solo en tu equipo).
-3. Mientras la página está visible, el panel consulta `GET /api/jobai/health` cada minuto. Tras
-   `JOBAI_IDLE_MINUTES` (20 por defecto) sin peticiones, el servidor se apaga solo y borra la llave de control.
+3. El servidor sigue encendido hasta que lo cierras o apagas el equipo: no se apaga por inactividad. Mientras el
+   panel está abierto consulta `GET /api/jobai/health` cada 20 minutos (y al volver a su pestaña) para comprobar
+   que sigue encendido; si no responde, muestra el botón para iniciarlo de nuevo.
+   Si prefieres el apagado automático, pon `JOBAI_IDLE_SHUTDOWN=true` en `portal/.env`: el lanzador lo arranca
+   con `--idle` y se apaga solo tras `JOBAI_IDLE_MINUTES` (20 por defecto) sin peticiones.
 
 El enlace solo acepta `start` con una clave de 32 a 128 caracteres URL-safe; nada de él llega a una consola.
 Con este modo no se necesita `JOBAI_TOKEN` fijo. Registros: `portal/.logs/` (ignorado por git).

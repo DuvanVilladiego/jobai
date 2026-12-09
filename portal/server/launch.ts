@@ -1,7 +1,9 @@
 // Windows runs this for jobai:// links (registered by `bun run launcher:install`).
 // The admin panel opens `jobai://start?token=<fresh random token>`:
-//   - server not running -> start it in the background, hidden, with that token and
-//     the idle shutdown on (--idle);
+//   - server not running -> start it in the background, hidden, with that token. It
+//     stays on until it is closed or the computer shuts down; the panel checks every
+//     20 minutes that it is still up. JOBAI_IDLE_SHUTDOWN=true in portal/.env brings
+//     back the old shutdown after JOBAI_IDLE_MINUTES without requests (--idle);
 //   - server running     -> hand it the new token through the local control key, so
 //     a page that lost its token (new tab, reload) can reconnect.
 // The URL is validated before anything else: only `start` with a URL-safe token of
@@ -54,8 +56,9 @@ for (const script of ["build:app", "build:element"]) {
   if (b.status !== 0) log(`${script} failed: ${(b.stderr || b.stdout || "").slice(0, 300)}`)
 }
 
+const idleShutdown = /^(1|true|yes)$/i.test(process.env.JOBAI_IDLE_SHUTDOWN ?? "")
 const out = openSync(join(logDir, "server.log"), "a")
-const child = spawn(process.execPath, ["run", "server/server.ts", "--idle"], {
+const child = spawn(process.execPath, ["run", "server/server.ts", ...(idleShutdown ? ["--idle"] : [])], {
   cwd: portal,
   env: { ...process.env, JOBAI_TOKEN: token },
   detached: true,
@@ -63,5 +66,5 @@ const child = spawn(process.execPath, ["run", "server/server.ts", "--idle"], {
   windowsHide: true,
 })
 child.unref()
-log(`server started on ${base} (pid ${child.pid})`)
+log(`server started on ${base} (pid ${child.pid})${idleShutdown ? ", idle shutdown on" : ""}`)
 process.exit(0)
