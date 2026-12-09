@@ -33,7 +33,7 @@ opcional en **tu propia base de datos**.
 | Buscadores | `.agents/skills/*-search/` | CLIs de portales de empleo (Bun, sin dependencias en tiempo de ejecución) |
 | `@jobai/portal-core` | `portal/packages/core` | API HTTP sobre los archivos: postulaciones, documentos, vacantes, Gmail, preferencias, perfil |
 | `@jobai/portal-db` | `portal/packages/db` | Migraciones y sincronización con tu BD (PostgreSQL, SQL Server, MySQL, SQLite) |
-| `jobai-portal-react` | `portal/packages/react` | Componentes React del portal. Instalable desde GitHub: `npm install github:DuvanVilladiego/jobai#portal-react-v0.1.0` |
+| `jobai-portal-react` | `portal/packages/react` | Componentes React del portal. Instalable desde GitHub: `npm install github:DuvanVilladiego/jobai#v1.0.0` |
 | Servidor local | `portal/server` | Sirve el portal en `127.0.0.1` sin instalar nada más |
 | Plantillas por defecto | `templates/defaults/` | Versiones genéricas de los archivos de perfil |
 

@@ -1,6 +1,6 @@
 {
   "name": "jobai-portal-react",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "React components for the JobAI portal: a ready-made panel (JobAIPortal) plus every piece on its own (provider, hooks, dashboard cards and charts, applications table and drawer, pipeline, Gmail, preferences, profile) to build your own. One doc per component in docs/.",
   "license": "MIT",
