@@ -1,0 +1,45 @@
+{
+  "name": "jobai-portal-react",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Componentes React del portal de JobAI, instalables directamente desde este repositorio: npm install github:DuvanVilladiego/jobai. El código vive en portal/packages/react; ver su README y docs/.",
+  "license": "MIT",
+  "author": "Duvan Villadiego",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DuvanVilladiego/jobai.git"
+  },
+  "homepage": "https://github.com/DuvanVilladiego/jobai/tree/master/portal/packages/react#readme",
+  "type": "module",
+  "main": "./portal/packages/react/dist/index.js",
+  "module": "./portal/packages/react/dist/index.js",
+  "types": "./portal/packages/react/dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./portal/packages/react/dist/index.d.ts",
+      "import": "./portal/packages/react/dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "portal/packages/react/dist",
+    "portal/packages/react/docs",
+    "portal/packages/react/README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "prepare": "tsc -p portal/packages/react/tsconfig.json",
+    "build": "tsc -p portal/packages/react/tsconfig.json"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "typescript": "^5.4.0"
+  }
+}

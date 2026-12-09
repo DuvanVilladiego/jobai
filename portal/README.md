@@ -7,7 +7,7 @@ can install in another admin panel:
 |---|---|
 | `@jobai/portal-core` | Node/TypeScript API over this folder: applications (tracker + CV + cover letter + archived posting), dashboard stats, the `/scrape` job pipeline, assisted-apply kit and read-only Gmail status sync. One framework-agnostic `Request -> Response` handler. |
 | `@jobai/portal-db` | Optional mirror into **your own SQL database** (an alternative to Notion): `migrate()` creates the `JOBAI_*` tables, sync writes only changed rows. PostgreSQL, SQL Server, MySQL, SQLite. No driver bundled, no dependency on the other packages. |
-| `@jobai/portal-react` | React components: dashboard, applications table, detail drawer with CV / cover-letter PDF viewer, assisted apply, new-jobs pipeline and Gmail proposals. Works in Next.js App Router (`"use client"`). |
+| `jobai-portal-react` | React components: dashboard, applications table, detail drawer with CV / cover-letter PDF viewer, assisted apply, new-jobs pipeline and Gmail proposals. Works in Next.js App Router (`"use client"`). |
 
 Everything stays local: the API reads and writes the JobAI folder on disk, binds
 to `127.0.0.1` in the bundled server, serves documents only from `cv/`,
@@ -55,7 +55,7 @@ export { handler as GET, handler as POST }
 Page, `app/admin/postulaciones/page.tsx`:
 
 ```tsx
-import { JobAIPortal } from "@jobai/portal-react"
+import { JobAIPortal } from "jobai-portal-react"
 
 export default function Page() {
   return <JobAIPortal apiBase="/api/jobai" showHeader={false} />

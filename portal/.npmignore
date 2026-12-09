@@ -1,0 +1,7 @@
+# Para el paquete instalable desde GitHub (package.json de la raíz): npm usaría
+# portal/.gitignore, que excluye dist/. Aquí se reemplaza por estas reglas, así
+# el paquete incluye portal/packages/react/dist (el campo "files" de la raíz
+# ya limita qué entra).
+node_modules/
+.secrets/
+.env

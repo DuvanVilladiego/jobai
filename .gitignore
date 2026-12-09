@@ -148,3 +148,6 @@ portal/.secrets/
 /.private/
 /.claude/skills/job-scraper/search-queries.md
 /.agents/skills/ats-boards-search/watchlist.json
+
+# Paquete jobai-portal-react (package.json de la raíz): el lock y la compilación son locales
+/package-lock.json

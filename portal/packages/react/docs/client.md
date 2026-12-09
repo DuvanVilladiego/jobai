@@ -3,7 +3,7 @@
 Cliente HTTP tipado de `@jobai/portal-core`. Los componentes lo usan por dentro, y tú puedes usarlo para leer o escribir sin interfaz.
 
 ```ts
-import { JobAIClient } from "@jobai/portal-react"
+import { JobAIClient } from "jobai-portal-react"
 
 const client = new JobAIClient("/api/jobai", token)
 const { applications, stats } = await client.applications()

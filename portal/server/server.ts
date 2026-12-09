@@ -1,5 +1,5 @@
 // Local JobAI portal: serves the API from @jobai/portal-core and a standalone
-// page built from @jobai/portal-react. Listens on 127.0.0.1 only.
+// page built from jobai-portal-react. Listens on 127.0.0.1 only.
 //
 //   bun run portal/server/server.ts            (from the JobAI folder)
 //   bun run portal/server/server.ts --idle     shut down after JOBAI_IDLE_MINUTES without requests
