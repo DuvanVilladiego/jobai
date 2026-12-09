@@ -79,6 +79,17 @@ export interface Proposal {
   toStatus: string | null
   kind: "change" | "no_change" | "conflict"
   reason: string
+  /** Mailbox the email came from. */
+  account?: string
+}
+
+export interface GmailScanJob {
+  running: boolean
+  startedAt: string
+  finishedAt?: string
+  progress?: { account: string; accountIndex: number; accounts: number; done: number; total: number; scanned: number; proposals: number }
+  result?: { proposals: Proposal[]; scanned: number; unmatched: number; accounts: string[]; errors: { account: string; error: string }[] }
+  error?: string
 }
 
 export interface ApplyKit {
@@ -87,6 +98,8 @@ export interface ApplyKit {
   documents: { cv: string | null; coverLetter: string | null }
   posting: string | null
   claudePrompt: string
+  /** The server can open Claude Code with the browser extension on this prompt (POST apply-launch). */
+  canLaunch?: boolean
 }
 
 export interface Preferences {
@@ -179,6 +192,10 @@ export class JobAIClient {
   applyKit(id: string) {
     return this.call<ApplyKit>(`/applications/${encodeURIComponent(id)}/apply-kit`)
   }
+  /** Opens Claude Code with Claude in Chrome on the apply prompt, in a new window on the server's machine. */
+  launchApply(id: string) {
+    return this.call<{ ok: true }>(`/applications/${encodeURIComponent(id)}/apply-launch`, { method: "POST", body: "{}" })
+  }
   preferences() {
     return this.call<PreferencesResponse>("/preferences")
   }
@@ -210,13 +227,22 @@ export class JobAIClient {
     return this.call<{ jobs: PipelineJob[] }>("/pipeline")
   }
   gmailStatus() {
-    return this.call<{ connected: boolean; pending: number }>("/gmail/status")
+    return this.call<{ connected: boolean; accounts: string[]; pending: number; scan: GmailScanJob | null }>("/gmail/status")
   }
   gmailConnectUrl() {
     return `${this.apiBase}/gmail/connect`
   }
+  /** Starts a scan in the background on the server (or returns the one already running). Poll gmailScanStatus(). */
   gmailScan() {
-    return this.call<{ proposals: Proposal[]; scanned: number; unmatched: number }>("/gmail/scan", { method: "POST", body: "{}" })
+    return this.call<{ scan: GmailScanJob }>("/gmail/scan", { method: "POST", body: "{}" })
+  }
+  /** The current or last scan job; null if none ran since the server started. */
+  gmailScanStatus() {
+    return this.call<{ scan: GmailScanJob | null }>("/gmail/scan")
+  }
+  /** Disconnect one mailbox, or every one when no address is given. */
+  gmailDisconnect(account?: string) {
+    return this.call<{ connected: boolean; accounts: string[] }>("/gmail/disconnect", { method: "POST", body: JSON.stringify(account ? { account } : {}) })
   }
   gmailProposals() {
     return this.call<{ proposals: Proposal[] }>("/gmail/proposals")

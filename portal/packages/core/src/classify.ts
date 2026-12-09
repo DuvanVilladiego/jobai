@@ -69,6 +69,8 @@ export interface Proposal {
   toStatus: Status | null // null: informational (no change) or conflict
   kind: "change" | "no_change" | "conflict"
   reason: string
+  /** Mailbox the email came from (portal scans can cover several). */
+  account?: string
 }
 
 /** Which application a message is about: exactly one confident match, else null. */

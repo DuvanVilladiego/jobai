@@ -29,7 +29,9 @@ Dentro de un proveedor, pídelo con `useJobAIClient()`. Después de escribir, ll
 | `syncStatus()` / `sync()` | `GET` / `POST /sync` | `sync` sí |
 | `gmailStatus()` | `GET /gmail/status` | |
 | `gmailConnectUrl()` | URL de `GET /gmail/connect` | |
-| `gmailScan()` | `POST /gmail/scan` | sí |
+| `gmailScan()` (arranca en segundo plano) | `POST /gmail/scan` | sí |
+| `gmailScanStatus()` | `GET /gmail/scan` | |
+| `gmailDisconnect(account?)` | `POST /gmail/disconnect` | sí |
 | `gmailProposals()` | `GET /gmail/proposals` | |
 | `resolveProposal(id, approve)` | `POST /gmail/proposals/:id` | sí |
 

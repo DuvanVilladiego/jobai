@@ -34,4 +34,4 @@ export { RefreshButton, SyncButton, type ButtonProps } from "./Toolbar.js"
 // API client and data types
 export { JobAIClient, STATUSES } from "./api.js"
 export { CSS as JOBAI_CSS, STATUS_COLORS } from "./styles.js"
-export type { Application, ApplyKit, Bucket, DocRef, PipelineJob, Preferences, PreferencesResponse, ProfileFileStatus, Proposal, Stats } from "./api.js"
+export type { Application, ApplyKit, Bucket, GmailScanJob, DocRef, PipelineJob, Preferences, PreferencesResponse, ProfileFileStatus, Proposal, Stats } from "./api.js"

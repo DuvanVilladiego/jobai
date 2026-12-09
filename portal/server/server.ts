@@ -8,6 +8,7 @@
 // Optional settings, read from portal/.env (git-ignored):
 //   JOBAI_PORT=4317
 //   JOBAI_TOKEN=<random string>           required on writes when set (the launcher sets a fresh one per session)
+//   JOBAI_APPLY_MODEL=haiku               model for "Aplicar con Claude" (default haiku)
 //   GOOGLE_CLIENT_ID=...                  Gmail OAuth client (type Web application, redirect URI registered)
 //   GOOGLE_CLIENT_SECRET=...
 //   JOBAI_DATABASE_URL=postgres://... | sqlite:./jobai.sqlite   optional mirror (JOBAI_* tables)
@@ -20,6 +21,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { createJobAIHandler } from "../packages/core/src/index.ts"
+import { createClaudeLauncher } from "./claude-launch.ts"
 import { parseOrigins, withCors } from "./cors.ts"
 import { openDatabase, sinkFor } from "./database.ts"
 import { loadEnv } from "./env.ts"
@@ -58,6 +60,7 @@ const api = createJobAIHandler({
   token: () => sessionToken,
   allowedOrigins: [origin, `http://localhost:${port}`, ...embedOrigins],
   sink,
+  launchClaude: createClaudeLauncher(join(import.meta.dir, "..", ".launcher")),
   gmail:
     process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
       ? { clientId: process.env.GOOGLE_CLIENT_ID, clientSecret: process.env.GOOGLE_CLIENT_SECRET, redirectUri: `${origin}${basePath}/gmail/callback` }
@@ -116,7 +119,8 @@ function shutdown(reason: string) {
 }
 process.on("SIGINT", () => shutdown("interrupted"))
 process.on("SIGTERM", () => shutdown("terminated"))
-if (idleMode) setInterval(() => idle.idle() && shutdown(`no requests for ${idleLimit} minutes`), 30_000)
+// A Gmail scan running in the background keeps the server up until it finishes.
+if (idleMode) setInterval(() => idle.idle() && !api.busy() && shutdown(`no requests for ${idleLimit} minutes`), 30_000)
 
 console.log(`JobAI portal: ${origin}${sink && db ? ` · mirroring to ${db.label} (${db.prefix}*)` : ""}`)
 if (embedOrigins.length) console.log(`<jobai-portal> embeddable from: ${embedOrigins.join(", ")}`)

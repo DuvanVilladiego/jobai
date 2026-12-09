@@ -146,7 +146,7 @@ export function ApplicationDrawer({ client: clientProp, app, onClose, onChanged,
             <div className="jobai-panel">
               <h3>Aplicación asistida</h3>
               <ol style={{ margin: "0 0 12px", paddingLeft: 18 }}>
-                <li>Copia la instrucción y pégala en Claude Code: Claude in Chrome abre el formulario, adjunta los PDF y deja todo listo <b>sin enviar</b>.</li>
+                <li>Pulsa <b>Aplicar con Claude</b>: se abre Claude Code con Claude in Chrome y esta instrucción, abre el formulario, adjunta los PDF y deja todo listo <b>sin enviar</b>. (O copia la instrucción y pégala tú en Claude Code.)</li>
                 <li>Revisa el formulario y da tú el clic de enviar.</li>
                 <li>Marca aquí la postulación como enviada.</li>
               </ol>
@@ -154,6 +154,20 @@ export function ApplicationDrawer({ client: clientProp, app, onClose, onChanged,
                 <>
                   <pre className="jobai-pre" style={{ maxHeight: 180 }}>{kit.claudePrompt}</pre>
                   <div className="jobai-row" style={{ marginTop: 10 }}>
+                    {kit.canLaunch && (
+                      <button
+                        className="jobai-btn primary"
+                        disabled={busy}
+                        onClick={() =>
+                          client
+                            .launchApply(app.id)
+                            .then(() => setMsg({ ok: true, text: "Abrí Claude Code con Claude in Chrome en una ventana nueva. Revisa el formulario antes de enviarlo." }))
+                            .catch((e) => setMsg({ ok: false, text: String(e?.message ?? e) }))
+                        }
+                      >
+                        Aplicar con Claude
+                      </button>
+                    )}
                     <button className="jobai-btn" onClick={() => navigator.clipboard?.writeText(kit.claudePrompt).then(() => setMsg({ ok: true, text: "Instrucción copiada." }))}>Copiar instrucción para Claude</button>
                     {kit.applyUrl && <a className="jobai-btn" href={kit.applyUrl} target="_blank" rel="noopener noreferrer">Abrir vacante</a>}
                     {kit.documents.cv && <a className="jobai-btn" href={client.fileUrl(kit.documents.cv, true)}>CV PDF</a>}

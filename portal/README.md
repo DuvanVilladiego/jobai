@@ -141,7 +141,10 @@ refuses to overwrite a newer save, and appends the previous version to
    GOOGLE_CLIENT_SECRET=...
    ```
 3. In the portal, **Correo -> Conectar Gmail**. The scope is `gmail.readonly`;
-   tokens are stored in `portal/.secrets/` (git-ignored).
+   tokens are stored in `portal/.secrets/gmail-accounts.json` (git-ignored). To check
+   more than one mailbox, press **Agregar otra cuenta** and pick it in Google's account
+   chooser; **Revisar correo** scans every connected mailbox. Each extra address must
+   also be a test user on the OAuth consent screen while the app is in testing.
 
 **Revisar correo** searches new mail from tracked companies and ATS senders,
 classifies it (acknowledgement, assessment, interview, offer, rejection; English
@@ -154,7 +157,10 @@ as a conflict for you to resolve. Sync state is shared with `/gmail-sync`
 ## Assisted apply
 
 Open an application -> **Aplicar**: the portal gives you the posting link, the CV
-and cover-letter PDFs and an instruction to paste into Claude Code. Claude in
+and cover-letter PDFs and an instruction for Claude. **Aplicar con Claude** (Windows,
+standalone server) opens a new PowerShell window running `claude --chrome --model haiku` on that
+instruction (saved in `portal/.launcher/`); you can still copy it by hand instead.
+Claude in Chrome must be connected in Google Chrome. Claude in
 Chrome fills the form in your own browser and stops before submitting; you press
 submit, then **Marcar como enviada** moves the row from `drafted` to `applied`
 with today's date.

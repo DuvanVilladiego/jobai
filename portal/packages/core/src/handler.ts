@@ -31,19 +31,83 @@ export interface JobAIOptions {
   sink?: JobAISink
   /** Companies never shown in the job pipeline (added to preferences.json companies.excluded). */
   excludeCompanies?: string[]
+  /**
+   * Starts Claude Code with the browser extension (Claude in Chrome) on the apply prompt,
+   * e.g. in a new terminal window. Without it, POST /applications/:id/apply-launch answers 501.
+   */
+  launchClaude?: (prompt: string, cwd: string) => Promise<void>
 }
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } })
 const fail = (status: number, error: string, code: string) => json({ error, code }, status)
 
-export function createJobAIHandler(opts: JobAIOptions): (req: Request) => Promise<Response> {
+/** The request handler, plus busy(): true while background work (a Gmail scan) runs, so a host can wait before shutting down. */
+export type JobAIHandler = ((req: Request) => Promise<Response>) & { busy(): boolean }
+
+export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
   if (!isAbsolute(opts.root)) throw new Error("createJobAIHandler: root must be an absolute path")
   const root = resolve(opts.root)
   const base = (opts.basePath ?? "").replace(/\/$/, "")
   const gcfg: gmail.GmailConfig | null = opts.gmail
     ? { ...opts.gmail, secretsDir: opts.gmail.secretsDir ?? join(root, "portal", ".secrets") }
     : null
+
+  // Gmail scan runs in the background: one at a time, its state kept here so the
+  // page can leave the Mail view and come back (or reload) without losing it.
+  interface ScanJob {
+    running: boolean
+    startedAt: string
+    finishedAt?: string
+    progress?: gmail.ScanProgress
+    result?: gmail.ScanResult
+    error?: string
+  }
+  let scanJob: ScanJob | null = null
+  const startScan = (cfg: gmail.GmailConfig): ScanJob => {
+    if (scanJob?.running) return scanJob
+    const job: ScanJob = { running: true, startedAt: new Date().toISOString() }
+    scanJob = job
+    gmail
+      .scan(root, cfg, (p) => {
+        job.progress = p
+      })
+      .then((r) => {
+        job.result = r
+      })
+      .catch((e) => {
+        job.error = e instanceof Error ? e.message : String(e)
+      })
+      .finally(() => {
+        job.running = false
+        job.finishedAt = new Date().toISOString()
+      })
+    return job
+  }
+
+  async function applyKit(app: Awaited<ReturnType<typeof listApplications>>[number]) {
+    const abs = (p: string | null) => (p ? join(root, p) : null)
+    const cv = app.documents.find((d) => d.kind === "cv")
+    const cl = app.documents.find((d) => d.kind === "cover_letter")
+    const { preferences: prefs } = await readPreferences(root)
+    const rate = effectiveRate(prefs, prefs.salary.target_monthly ? await liveUsdCop(root) : null)
+    const claudePrompt = [
+      `Aplica con Claude in Chrome a la vacante "${app.role}" de ${app.company}.`,
+      app.source ? `Enlace: ${app.source}` : "No hay enlace guardado: búscalo en el anuncio archivado.",
+      `Adjunta el CV ${abs(cv?.pdf ?? null) ?? "(falta el PDF del CV)"} y la carta ${abs(cl?.pdf ?? null) ?? "(falta el PDF de la carta)"}.`,
+      "Llena el formulario con mi perfil y redacta las respuestas abiertas, pero NO lo envíes: déjalo listo y avísame para que yo dé el clic final.",
+      prefs.salary.target_monthly
+        ? `Si piden salario deseado, escribe COP ${prefs.salary.target_monthly.toLocaleString("es-CO")} mensuales${prefs.salary.negotiable_note ? ` (${prefs.salary.negotiable_note})` : ""}; si lo piden en USD, ${Math.round(prefs.salary.target_monthly / rate)} al mes.`
+        : "Si piden salario deseado, pregúntame antes de escribir una cifra.",
+    ].join("\n")
+    return {
+      application: app,
+      applyUrl: app.source || null,
+      documents: { cv: cv?.pdf ?? null, coverLetter: cl?.pdf ?? null },
+      posting: await readPosting(root, app),
+      claudePrompt,
+    }
+  }
 
   const writeAllowed = (req: Request): Response | null => {
     const token = typeof opts.token === "function" ? opts.token() : opts.token
@@ -61,7 +125,7 @@ export function createJobAIHandler(opts: JobAIOptions): (req: Request) => Promis
   const syncApps = (meta?: { origin?: string; note?: string }) =>
     mirror(sink?.applications ? async () => sink.applications!(await listApplications(root), meta) : undefined)
 
-  return async function handler(req: Request): Promise<Response> {
+  const handler = async function handler(req: Request): Promise<Response> {
     const url = new URL(req.url)
     if (!url.pathname.startsWith(base)) return fail(404, "not found", "NOT_FOUND")
     const path = url.pathname.slice(base.length) || "/"
@@ -175,53 +239,49 @@ export function createJobAIHandler(opts: JobAIOptions): (req: Request) => Promis
         const mirrorError = await syncApps({ origin: "portal", note: body.note ? String(body.note).slice(0, 200) : undefined })
         return json({ application: row, mirrorError })
       }
+      if (seg[0] === "applications" && seg[2] === "apply-launch" && seg.length === 3 && m === "POST") {
+        const denied = writeAllowed(req)
+        if (denied) return denied
+        if (!opts.launchClaude) return fail(501, "this server cannot start Claude Code: copy the instruction instead", "LAUNCH_UNAVAILABLE")
+        const app = (await listApplications(root)).find((a) => a.id === seg[1])
+        if (!app) return fail(404, "application not found", "NOT_FOUND")
+        await opts.launchClaude((await applyKit(app)).claudePrompt, root)
+        return json({ ok: true })
+      }
       if (m === "GET" && seg[0] === "applications" && seg[2] === "apply-kit" && seg.length === 3) {
         const app = (await listApplications(root)).find((a) => a.id === seg[1])
         if (!app) return fail(404, "application not found", "NOT_FOUND")
-        const abs = (p: string | null) => (p ? join(root, p) : null)
-        const cv = app.documents.find((d) => d.kind === "cv")
-        const cl = app.documents.find((d) => d.kind === "cover_letter")
-        const { preferences: prefs } = await readPreferences(root)
-        const rate = effectiveRate(prefs, prefs.salary.target_monthly ? await liveUsdCop(root) : null)
-        const claudePrompt = [
-          `Aplica con Claude in Chrome a la vacante "${app.role}" de ${app.company}.`,
-          app.source ? `Enlace: ${app.source}` : "No hay enlace guardado: búscalo en el anuncio archivado.",
-          `Adjunta el CV ${abs(cv?.pdf ?? null) ?? "(falta el PDF del CV)"} y la carta ${abs(cl?.pdf ?? null) ?? "(falta el PDF de la carta)"}.`,
-          "Llena el formulario con mi perfil y redacta las respuestas abiertas, pero NO lo envíes: déjalo listo y avísame para que yo dé el clic final.",
-          prefs.salary.target_monthly
-            ? `Si piden salario deseado, escribe COP ${prefs.salary.target_monthly.toLocaleString("es-CO")} mensuales${prefs.salary.negotiable_note ? ` (${prefs.salary.negotiable_note})` : ""}; si lo piden en USD, ${Math.round(prefs.salary.target_monthly / rate)} al mes.`
-            : "Si piden salario deseado, pregúntame antes de escribir una cifra.",
-        ].join("\n")
-        return json({
-          application: app,
-          applyUrl: app.source || null,
-          documents: { cv: cv?.pdf ?? null, coverLetter: cl?.pdf ?? null },
-          posting: await readPosting(root, app),
-          claudePrompt,
-        })
+        return json({ ...(await applyKit(app)), canLaunch: Boolean(opts.launchClaude) })
       }
-
       // ---- Gmail
       if (seg[0] === "gmail") {
         if (!gcfg) return fail(503, "Gmail is not configured: set the OAuth client in the handler options", "GMAIL_NOT_CONFIGURED")
-        if (m === "GET" && seg[1] === "status") return json({ connected: await gmail.isConnected(gcfg), pending: (await gmail.listPending(root)).length })
+        if (m === "GET" && seg[1] === "status") {
+          const accounts = await gmail.listAccounts(gcfg)
+          return json({ connected: accounts.length > 0, accounts, pending: (await gmail.listPending(root)).length, scan: scanJob })
+        }
         if (m === "GET" && seg[1] === "connect") return Response.redirect(await gmail.authUrl(gcfg), 302)
         if (m === "GET" && seg[1] === "callback") {
           const err = url.searchParams.get("error")
           if (err) return new Response(`Gmail connection cancelled: ${err}`, { status: 400 })
-          await gmail.handleCallback(gcfg, url.searchParams.get("code") ?? "", url.searchParams.get("state") ?? "")
-          return new Response("<!doctype html><meta charset=utf-8><p>Gmail conectado (solo lectura). Puedes cerrar esta pestaña.</p><script>setTimeout(()=>window.close(),1500)</script>", {
+          const email = await gmail.handleCallback(gcfg, url.searchParams.get("code") ?? "", url.searchParams.get("state") ?? "")
+          const safe = email.replace(/[<>&"']/g, "")
+          return new Response(`<!doctype html><meta charset=utf-8><p>Gmail conectado (solo lectura): ${safe}. Puedes cerrar esta pestaña.</p><script>setTimeout(()=>window.close(),1500)</script>`, {
             headers: { "Content-Type": "text/html; charset=utf-8" },
           })
         }
+        if (m === "GET" && seg[1] === "scan") return json({ scan: scanJob })
         if (m === "GET" && seg[1] === "proposals") return json({ proposals: await gmail.listPending(root) })
         if (m === "POST") {
           const denied = writeAllowed(req)
           if (denied) return denied
-          if (seg[1] === "scan") return json(await gmail.scan(root, gcfg))
+          if (seg[1] === "scan") return json({ scan: startScan(gcfg) }, 202)
           if (seg[1] === "disconnect") {
-            await gmail.disconnect(gcfg)
-            return json({ connected: false })
+            // Body { account } disconnects one mailbox; without it, every mailbox.
+            const body = (await req.json().catch(() => ({}))) as { account?: string }
+            await gmail.disconnect(gcfg, typeof body.account === "string" && body.account ? body.account : undefined)
+            const accounts = await gmail.listAccounts(gcfg)
+            return json({ connected: accounts.length > 0, accounts })
           }
           if (seg[1] === "proposals" && seg[2]) {
             const body = (await req.json()) as { approve?: boolean }
@@ -240,4 +300,5 @@ export function createJobAIHandler(opts: JobAIOptions): (req: Request) => Promis
       return fail(500, e instanceof Error ? e.message : String(e), "INTERNAL_ERROR")
     }
   }
+  return Object.assign(handler, { busy: () => scanJob?.running === true })
 }

@@ -5,7 +5,7 @@ Panel lateral con el detalle de una postulación. Tiene cinco pestañas (las de 
 - **Resumen:** datos y notas.
 - **CV** y **Carta:** el PDF compilado, para ver o descargar.
 - **Vacante:** el texto archivado de la oferta.
-- **Aplicar:** kit de postulación asistida, con textos listos para copiar. El envío siempre lo haces tú.
+- **Aplicar:** kit de postulación asistida. **Aplicar con Claude** abre Claude Code con Claude in Chrome (`claude --chrome --model haiku`; otro modelo con `JOBAI_APPLY_MODEL`) en una ventana nueva con la instrucción ya cargada; también puedes copiarla. El envío siempre lo haces tú.
 
 También permite **cambiar el estado** con una nota opcional. Se cierra con Escape o con un clic fuera.
 
@@ -31,6 +31,7 @@ const [open, setOpen] = useState<Application | null>(null)
 
 **Endpoints:**
 - `GET /applications/:id` (anuncio)
-- `GET /applications/:id/apply-kit`
+- `GET /applications/:id/apply-kit` (incluye `canLaunch`)
+- `POST /applications/:id/apply-launch` (solo si el servidor tiene `launchClaude`; si no, 501)
 - `GET /files?path=…` (PDFs)
 - `POST /applications/:id/status` (escritura: necesita `token`). Envía también el estado esperado, así que si el tracker cambió mientras tanto responde con un conflicto y no sobrescribe nada.
