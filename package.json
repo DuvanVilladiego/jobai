@@ -1,6 +1,6 @@
 {
   "name": "jobai-portal-react",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Componentes React del portal de JobAI, instalables directamente desde este repositorio: npm install github:DuvanVilladiego/jobai. El código vive en portal/packages/react; ver su README y docs/.",
   "license": "MIT",
