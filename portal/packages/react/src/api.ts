@@ -243,10 +243,16 @@ export class JobAIClient {
     return this.call<{ jobs: PipelineJob[] }>("/pipeline")
   }
   /** Moves scraped postings into follow-up as pending rows (keys, or every posting with all). */
-  trackPipeline(keys: string[] | "all") {
-    return this.call<{ added: number; skipped: number }>("/pipeline/track", {
+  /** With prepare, also opens one Claude Code session running /apply on the moved rows (up to 15). */
+  trackPipeline(keys: string[] | "all", prepare = false) {
+    return this.call<{
+      added: number
+      skipped: number
+      rows: { id: string; company: string; role: string }[]
+      prepared: { count: number; launched: boolean; prompt: string } | null
+    }>("/pipeline/track", {
       method: "POST",
-      body: JSON.stringify(keys === "all" ? { all: true } : { keys }),
+      body: JSON.stringify({ ...(keys === "all" ? { all: true } : { keys }), prepare }),
     })
   }
   /**

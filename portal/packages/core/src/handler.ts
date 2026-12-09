@@ -229,7 +229,9 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
       if (m === "POST" && path === "/pipeline/track") {
         const denied = writeAllowed(req)
         if (denied) return denied
-        const body = (await req.json().catch(() => ({}))) as { keys?: unknown; all?: boolean }
+        // prepare: also open one Claude session running /apply on the moved rows (first BATCH_MAX),
+        // so each gets its CV and letter and moves from pending to drafted.
+        const body = (await req.json().catch(() => ({}))) as { keys?: unknown; all?: boolean; prepare?: boolean }
         const keys = Array.isArray(body.keys) ? body.keys.filter((k): k is string => typeof k === "string") : []
         if (!body.all && !keys.length) return fail(400, "body needs { keys: [...] } or { all: true }", "BAD_REQUEST")
         const { preferences } = await readPreferences(root)
@@ -237,7 +239,16 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
         const today = new Date().toISOString().slice(0, 10)
         const res = await appendRows(root, jobs.map((j) => pendingRow(j, today)))
         const mirrorError = res.added.length ? await syncApps({ origin: "portal", note: `${res.added.length} vacantes pasadas a seguimiento` }) : null
-        return json({ added: res.added.length, skipped: res.skipped, mirrorError })
+        const rows = res.added.map((r) => ({ id: r.id, company: r.company, role: r.role }))
+        let prepared: { count: number; launched: boolean; prompt: string } | null = null
+        if (body.prepare && res.added.length) {
+          const ids = new Set(rows.slice(0, BATCH_MAX).map((r) => r.id))
+          const apps = (await listApplications(root)).filter((a) => ids.has(a.id) && a.status === "pending")
+          const prompt = await batchPrompt(apps, "draft")
+          if (opts.launchClaude) await opts.launchClaude(prompt, root, "draft")
+          prepared = { count: apps.length, launched: Boolean(opts.launchClaude), prompt }
+        }
+        return json({ added: res.added.length, skipped: res.skipped, rows, prepared, mirrorError })
       }
       if (m === "GET" && path === "/files") {
         const p = url.searchParams.get("path") ?? ""

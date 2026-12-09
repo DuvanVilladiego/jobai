@@ -1,6 +1,6 @@
 # ApplicationsTable
 
-La tabla de postulaciones del tracker, con filtros por estado y sector y una búsqueda por texto. Va ordenada de la más reciente a la más antigua. Al hacer clic en una fila (o Enter con el foco en ella) se abre el [`ApplicationDrawer`](application-drawer.md), salvo que pases `onOpen`.
+La tabla de postulaciones del tracker, con filtros por estado, sector y origen (**Desde Vacantes nuevas**, o solo las movidas hoy) y una búsqueda por texto. Va ordenada de la más reciente a la más antigua. Al hacer clic en una fila (o Enter con el foco en ella) se abre el [`ApplicationDrawer`](application-drawer.md), salvo que pases `onOpen`.
 
 ```tsx
 <ApplicationsTable />

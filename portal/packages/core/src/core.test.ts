@@ -191,8 +191,12 @@ describe("pipeline to follow-up, and batches", () => {
     const h = createJobAIHandler({ root, basePath: "/api/jobai" })
     const list = async () => ((await (await h(new Request("http://127.0.0.1:4317/api/jobai/pipeline"))).json()) as { jobs: { key: string }[] }).jobs.map((j) => j.key)
     expect(await list()).toEqual(["a", "b"]) // c is already tracked (same URL), d expired
-    const r = await post(h, "/pipeline/track", { all: true })
-    expect(((await r.json()) as { added: number }).added).toBe(2)
+    const r = await post(h, "/pipeline/track", { all: true, prepare: true })
+    const moved = (await r.json()) as { added: number; rows: { id: string; company: string }[]; prepared: { count: number; launched: boolean; prompt: string } }
+    expect(moved.added).toBe(2)
+    expect(moved.rows).toEqual([{ id: "4", company: "Banco Uno", role: "Solution Architect" }, { id: "5", company: "Pagos Dos", role: "Backend Engineer" }])
+    expect(moved.prepared).toMatchObject({ count: 2, launched: false })
+    expect(moved.prepared.prompt).toContain("de pending a drafted")
     expect(await list()).toEqual([])
     const after = readFileSync(join(root, "job_search_tracker.csv"), "utf-8")
     expect(after.startsWith(TRACKER)).toBe(true)

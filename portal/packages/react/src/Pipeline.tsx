@@ -33,6 +33,8 @@ export function Pipeline({ client, className, intro = true, limit, actions = tru
   const [sel, setSel] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  const [moved, setMoved] = useState<{ company: string; role: string }[]>([])
+  const [prepare, setPrepare] = useState(true)
   const load = useCallback(() => {
     c.pipeline().then((r) => setJobs(r.jobs)).catch((e) => setErr(String(e.message ?? e)))
   }, [c])
@@ -43,8 +45,19 @@ export function Pipeline({ client, className, intro = true, limit, actions = tru
     setMsg(null)
     setErr(null)
     try {
-      const r = await c.trackPipeline(keys)
-      setMsg(`${r.added} vacante${r.added === 1 ? "" : "s"} pasada${r.added === 1 ? "" : "s"} a Postulaciones como pending.${r.skipped ? ` ${r.skipped} ya estaban.` : ""} Desde allí puedes prepararlas o aplicar en bloque.`)
+      const r = await c.trackPipeline(keys, prepare)
+      let text = `${r.added} vacante${r.added === 1 ? "" : "s"} pasada${r.added === 1 ? "" : "s"} a Postulaciones.${r.skipped ? ` ${r.skipped} ya estaban.` : ""}`
+      if (r.prepared) {
+        if (r.prepared.launched) text += ` Claude Code se abrió para preparar CV y carta de ${r.prepared.count}; cada una pasa a drafted al terminar.`
+        else {
+          await navigator.clipboard?.writeText(r.prepared.prompt)
+          text += ` Este servidor no puede abrir Claude Code: copié la instrucción para preparar ${r.prepared.count}; pégala en Claude Code.`
+        }
+        const rest = r.added - r.prepared.count
+        if (rest > 0) text += ` Las otras ${rest} quedan en pending: prepáralas en bloque desde Postulaciones (filtro "Desde Vacantes nuevas").`
+      } else text += ` Quedan en pending; en Postulaciones usa el filtro "Desde Vacantes nuevas" para verlas.`
+      setMsg(text)
+      setMoved(r.rows)
       setSel(new Set())
       load()
       changed()
@@ -73,7 +86,19 @@ export function Pipeline({ client, className, intro = true, limit, actions = tru
         </p>
       )}
       {err && <div className="jobai-err">{err}</div>}
-      {msg && <p className="jobai-ok">{msg}</p>}
+      {msg && (
+        <div className="jobai-ok">
+          {msg}
+          {moved.length > 0 && (
+            <details style={{ marginTop: 6 }}>
+              <summary>Ver las {moved.length} movidas</summary>
+              <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                {moved.map((m, i) => <li key={i}><b>{m.company}</b>: {m.role}</li>)}
+              </ul>
+            </details>
+          )}
+        </div>
+      )}
       {actions && jobs.length > 0 && (
         <div className="jobai-filters">
           <button className="jobai-btn primary" disabled={busy || !sel.size} onClick={() => track([...sel])}>
@@ -82,6 +107,10 @@ export function Pipeline({ client, className, intro = true, limit, actions = tru
           <button className="jobai-btn" disabled={busy} onClick={() => track("all")}>
             Pasar todas ({jobs.length})
           </button>
+          <label className="jobai-muted" style={{ display: "inline-flex", alignItems: "center", gap: 6 }} title="Una sola sesión de Claude Code (Sonnet) corre /apply en las primeras 15 movidas y las deja en drafted">
+            <input type="checkbox" checked={prepare} onChange={(e) => setPrepare(e.target.checked)} />
+            Preparar CV y carta al pasarlas (hasta 15 por vez)
+          </label>
         </div>
       )}
       <div className="jobai-tablewrap">

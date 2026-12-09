@@ -170,7 +170,10 @@ with today's date.
 **Vacantes nuevas** lists the `/scrape` postings that are not in the tracker yet.
 **Pasar a seguimiento** (selected) or **Pasar todas** appends each one to
 `job_search_tracker.csv` as a `pending` row (rank score, link and veto alerts
-included) and removes it from that list. In **Postulaciones**, tick several rows to
+included) and removes it from that list. With **Preparar CV y carta al pasarlas**
+(on by default) it also opens one Claude Code session (Sonnet) running `/apply` on the
+first 15 moved rows, each becoming `drafted`. The moved rows are listed after the move,
+and **Postulaciones** can filter them by origin (*Desde Vacantes nuevas*). In **Postulaciones**, tick several rows to
 act on them at once, up to 15 per block: **Preparar postulaciones** opens one
 Claude Code session (Sonnet) that runs `/apply` on every `pending` row and moves
 each to `drafted`; **Aplicar con Claude** opens one Claude in Chrome session (Haiku)

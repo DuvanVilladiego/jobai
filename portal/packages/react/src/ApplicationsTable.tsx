@@ -48,6 +48,16 @@ export interface ApplicationsTableProps {
   className?: string
 }
 
+/** Rows moved in from the Vacantes nuevas view (their notes start with that marker), optionally only today's. */
+function fromPipeline(a: Application, today: boolean): boolean {
+  const m = a.notes.match(/Vacantes nuevas (\d{4}-\d{2}-\d{2})/)
+  if (!m) return false
+  if (!today) return true
+  const d = new Date()
+  const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+  return m[1] === local || m[1] === d.toISOString().slice(0, 10)
+}
+
 /** Most rows one Claude session takes (the server enforces the same limit). */
 export const BATCH_MAX = 15
 
@@ -124,6 +134,7 @@ export function ApplicationsTable({ apps, onOpen, columns = APPLICATION_COLUMNS,
   const [bucket, setBucket] = useState("")
   const [sector, setSector] = useState("")
   const [q, setQ] = useState("")
+  const [origin, setOrigin] = useState("")
   const [open, setOpen] = useState<Application | null>(null)
   const [sel, setSel] = useState<Set<string>>(new Set())
   const withBulk = bulk ?? !apps
@@ -133,6 +144,7 @@ export function ApplicationsTable({ apps, onOpen, columns = APPLICATION_COLUMNS,
   const rows = list
     .filter((a) => !bucket || a.bucket === bucket)
     .filter((a) => !sector || (a.sector || "Sin sector") === sector)
+    .filter((a) => !origin || fromPipeline(a, origin === "today"))
     .filter((a) => !q || `${a.company} ${a.role} ${a.sector}`.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => b.date.localeCompare(a.date) || a.company.localeCompare(b.company))
   const openRow = onOpen ?? setOpen
@@ -157,6 +169,11 @@ export function ApplicationsTable({ apps, onOpen, columns = APPLICATION_COLUMNS,
           <select value={sector} onChange={(e) => setSector(e.target.value)} aria-label="Sector">
             <option value="">Todos los sectores</option>
             {sectors.map((s) => <option key={s}>{s}</option>)}
+          </select>
+          <select value={origin} onChange={(e) => setOrigin(e.target.value)} aria-label="Origen">
+            <option value="">Todos los orígenes</option>
+            <option value="pipeline">Desde Vacantes nuevas</option>
+            <option value="today">Desde Vacantes nuevas, hoy</option>
           </select>
           <input type="search" placeholder="Empresa, rol o sector" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" />
         </div>
