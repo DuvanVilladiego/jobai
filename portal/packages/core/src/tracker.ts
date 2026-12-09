@@ -12,11 +12,13 @@ export const FIELDS = [
 ] as const
 export type Field = (typeof FIELDS)[number]
 
+// pending: a shortlisted posting waiting for the user's decision (no documents yet).
+// discarded: the user decided not to apply; final, and never counted as sent.
 export const STATUSES = [
-  "drafted", "applied", "interview", "offer", "hired", "rejected", "no_response", "offer_declined", "withdrawn",
+  "pending", "drafted", "applied", "interview", "offer", "hired", "rejected", "no_response", "offer_declined", "withdrawn", "discarded",
 ] as const
 export type Status = (typeof STATUSES)[number]
-export const FINAL: ReadonlySet<string> = new Set(["hired", "rejected", "no_response", "offer_declined", "withdrawn"])
+export const FINAL: ReadonlySet<string> = new Set(["hired", "rejected", "no_response", "offer_declined", "withdrawn", "discarded"])
 
 /** Canonical status for a stored value; legacy space spellings are read as their underscore forms. */
 export function normalizeStatus(s: string): string {
@@ -27,7 +29,7 @@ export function normalizeStatus(s: string): string {
 }
 
 /** Progress order used for "never move backwards" checks on open rows. */
-export const PROGRESS: Record<string, number> = { drafted: 0, applied: 1, interview: 2, offer: 3 }
+export const PROGRESS: Record<string, number> = { pending: -1, drafted: 0, applied: 1, interview: 2, offer: 3 }
 
 export interface TrackerRow extends Record<Field, string> {
   id: string // 1-based data-row index in the file (header excluded)

@@ -37,4 +37,4 @@ Dentro de un proveedor, pídelo con `useJobAIClient()`. Después de escribir, ll
 
 **Errores:** los métodos lanzan un `Error` con el mensaje del servidor. Las validaciones fallidas añaden `problems: string[]`.
 
-**Estados válidos** (`STATUSES`): `drafted`, `applied`, `interview`, `offer`, `hired`, `rejected`, `no_response`, `offer_declined`, `withdrawn`.
+**Estados válidos** (`STATUSES`): `pending`, `drafted`, `applied`, `interview`, `offer`, `hired`, `rejected`, `no_response`, `offer_declined`, `withdrawn`, `discarded`.

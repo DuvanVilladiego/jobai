@@ -120,7 +120,7 @@ export function propose(msg: EmailMessage, app: OpenApp, sig: { signal: Signal; 
   const none = (reason: string): Proposal => ({ ...base, toStatus: null, kind: "no_change", reason })
   switch (sig.signal) {
     case "ack":
-      return cur === "drafted" ? change("applied", "acknowledgement proves the application was submitted") : none("acknowledgement only")
+      return cur === "drafted" || cur === "pending" ? change("applied", "acknowledgement proves the application was submitted") : none("acknowledgement only")
     case "assessment":
     case "interview":
       return rank < 2 ? change("interview", sig.signal === "assessment" ? "assessment / technical test sent" : "interview invitation") : none(`already at ${cur}`)

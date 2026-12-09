@@ -5,7 +5,9 @@ Panel lateral con el detalle de una postulación. Tiene cinco pestañas (las de 
 - **Resumen:** datos y notas.
 - **CV** y **Carta:** el PDF compilado, para ver o descargar.
 - **Vacante:** el texto archivado de la oferta.
-- **Aplicar:** kit de postulación asistida. **Aplicar con Claude** abre Claude Code con Claude in Chrome (`claude --chrome --model haiku`; otro modelo con `JOBAI_APPLY_MODEL`) en una ventana nueva con la instrucción ya cargada; también puedes copiarla. El envío siempre lo haces tú.
+- **Aplicar:** kit de postulación asistida. La instrucción usa el correo del CV (`\email{...}` del `.tex`), no la cuenta abierta en el navegador. **Aplicar con Claude** abre Claude Code con Claude in Chrome (`claude --chrome --model haiku`; otro modelo con `JOBAI_APPLY_MODEL`) en una ventana nueva con la instrucción ya cargada; también puedes copiarla. El envío siempre lo haces tú.
+
+Si la postulación está **pendiente** (`pending`), Resumen muestra **Preparar postulación** (abre Claude Code con `/apply` sobre esa vacante, en Sonnet; otro modelo con `JOBAI_DRAFT_MODEL`), **Copiar instrucción** y **Descartar** (pasa a `discarded`). La pestaña Aplicar se desactiva hasta que haya CV y carta.
 
 También permite **cambiar el estado** con una nota opcional. Se cierra con Escape o con un clic fuera.
 

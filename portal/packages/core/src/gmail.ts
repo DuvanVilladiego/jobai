@@ -358,7 +358,7 @@ export async function resolveProposal(root: string, messageId: string, approve: 
       expect: { company: p.company, role: p.role, status: p.fromStatus },
       status: p.toStatus,
       note: `gmail: ${p.signal} -> ${p.toStatus} (email ${p.date}: "${p.subject.replace(/"/g, "'").slice(0, 80)}")`,
-      setDate: p.fromStatus === "drafted" && /^\d{4}-\d{2}-\d{2}$/.test(p.date) ? p.date : undefined,
+      setDate: (p.fromStatus === "drafted" || p.fromStatus === "pending") && /^\d{4}-\d{2}-\d{2}$/.test(p.date) ? p.date : undefined,
     })
     applied = true
   }

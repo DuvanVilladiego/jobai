@@ -78,6 +78,27 @@ describe("data", () => {
     expect(s.drafted).toBe(1)
     expect(s.rejectionRate).toBe(100)
   })
+  test("pending and discarded rows are never counted as sent", async () => {
+    writeFileSync(
+      join(root, "job_search_tracker.csv"),
+      TRACKER + `2026-12-09,PendCo,Banking,Backend,,portal,pending,,70,,,,https://x/3,\r\n2026-12-09,GoneCo,Banking,Backend,,portal,discarded,,60,,,,https://x/4,\r\n`,
+      "utf-8",
+    )
+    const apps = await listApplications(root)
+    expect(apps[3].bucket).toBe("Pending")
+    expect(apps[3].final).toBe(false)
+    expect(apps[4].bucket).toBe("Discarded")
+    expect(apps[4].final).toBe(true)
+    const s = computeStats(apps)
+    expect(s.sent).toBe(2)
+    expect(s.pending).toBe(1)
+    expect(s.rejectionRate).toBe(100) // a discarded posting is not a rejection
+  })
+  test("pending can move to drafted (forward), and discarded is accepted", async () => {
+    writeFileSync(join(root, "job_search_tracker.csv"), TRACKER + `2026-12-09,PendCo,Banking,Backend,,portal,pending,,70,,,,https://x/3,\r\n`, "utf-8")
+    await updateStatus(root, { id: "4", expect: { company: "PendCo", role: "Backend", status: "pending" }, status: "discarded", note: "portal: pending -> discarded" })
+    expect((await readTracker(root)).rows[3].status).toBe("discarded")
+  })
   test("documents and posting are linked", async () => {
     const app = (await listApplications(root))[1]
     expect(app.documents[0].pdf).toBe("cv/b.pdf")

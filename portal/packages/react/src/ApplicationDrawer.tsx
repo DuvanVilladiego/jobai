@@ -30,6 +30,11 @@ export function ApplicationDrawer({ client: clientProp, app, onClose, onChanged,
   const [note, setNote] = useState("")
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const pending = app.status === "pending"
+  const [draft, setDraft] = useState<{ prompt: string; canLaunch: boolean } | null>(null)
+  useEffect(() => {
+    if (pending) client.draftPrompt(app.id).then(setDraft).catch(() => setDraft(null))
+  }, [client, app.id, pending])
 
   useEffect(() => {
     client.application(app.id).then((r) => setPosting(r.posting)).catch(() => setPosting(null))
@@ -85,11 +90,42 @@ export function ApplicationDrawer({ client: clientProp, app, onClose, onChanged,
           {tab("cv", "CV", !cv?.pdf)}
           {tab("cover_letter", "Carta", !cl?.pdf)}
           {tab("posting", "Vacante", !posting)}
-          {tab("apply", "Aplicar")}
+          {tab("apply", "Aplicar", pending)}
         </div>
 
         <div style={{ paddingTop: 14 }}>
           {msg && <div className={msg.ok ? "jobai-ok" : "jobai-err"}>{msg.text}</div>}
+
+          {view === "summary" && pending && (
+            <div className="jobai-panel" style={{ marginBottom: 12 }}>
+              <h3>Pendiente de decidir</h3>
+              <p className="jobai-muted" style={{ marginTop: 0 }}>
+                La rutina la dejó en la lista corta pero no es seguro que apliques (tiene alertas o no quedó entre las mejores). Aún no tiene CV ni carta.
+              </p>
+              <div className="jobai-row">
+                {draft?.canLaunch && (
+                  <button
+                    className="jobai-btn primary"
+                    disabled={busy}
+                    onClick={() =>
+                      client
+                        .launchDraft(app.id)
+                        .then(() => setMsg({ ok: true, text: "Abrí Claude Code con /apply en una ventana nueva. Al terminar, la fila pasa a drafted." }))
+                        .catch((e) => setMsg({ ok: false, text: String(e?.message ?? e) }))
+                    }
+                  >
+                    Preparar postulación
+                  </button>
+                )}
+                {draft && (
+                  <button className="jobai-btn" onClick={() => navigator.clipboard?.writeText(draft.prompt).then(() => setMsg({ ok: true, text: "Instrucción copiada: pégala en Claude Code." }))}>
+                    Copiar instrucción
+                  </button>
+                )}
+                <button className="jobai-btn" disabled={busy} onClick={() => save("discarded", note || "descartada desde el portal")}>Descartar</button>
+              </div>
+            </div>
+          )}
 
           {view === "summary" && (
             <div className="jobai-grid">

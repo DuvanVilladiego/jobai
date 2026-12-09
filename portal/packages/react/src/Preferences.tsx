@@ -259,6 +259,16 @@ export function PreferencesForm({ client: clientProp, className }: PreferencesFo
         </div>
 
         <div className="jobai-panel">
+          <h3>Enlaces para postular</h3>
+          <Field label="LinkedIn" hint="Claude lo escribe cuando el formulario pide tu LinkedIn.">
+            <input type="url" value={p.apply.linkedin_url} style={{ width: "100%" }} placeholder="https://www.linkedin.com/in/…" onChange={(e) => set("apply", { linkedin_url: e.target.value.trim() })} />
+          </Field>
+          <Field label="Portafolio" hint="GitHub, sitio personal o portafolio. Vacío: Claude no inventa uno.">
+            <input type="url" value={p.apply.portfolio_url} style={{ width: "100%" }} placeholder="https://…" onChange={(e) => set("apply", { portfolio_url: e.target.value.trim() })} />
+          </Field>
+        </div>
+
+        <div className="jobai-panel">
           <h3>Rutina diaria</h3>
           <Check checked={p.routine.enabled} onChange={(b) => set("routine", { enabled: b })} label="Preparar CV y carta automáticamente cada día" />
           {p.routine.enabled && (

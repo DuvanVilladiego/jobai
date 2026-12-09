@@ -6,11 +6,16 @@ import { readFile, readdir, stat } from "node:fs/promises"
 import { join } from "node:path"
 import { FINAL, normalizeStatus, readTracker, type TrackerRow } from "./tracker.js"
 
-export type Bucket = "Drafted" | "Active" | "Interview" | "Offer" | "Hired" | "Rejected/Closed"
+export type Bucket = "Pending" | "Drafted" | "Active" | "Interview" | "Offer" | "Hired" | "Rejected/Closed" | "Discarded"
+
+/** Buckets of rows that were never sent: left out of every statistic but the breakdown. */
+const UNSENT: ReadonlySet<Bucket> = new Set(["Pending", "Drafted", "Discarded"])
 
 export function bucketOf(status: string): Bucket {
   const s = normalizeStatus(status)
+  if (s === "pending") return "Pending"
   if (s === "drafted") return "Drafted"
+  if (s === "discarded") return "Discarded"
   if (s === "applied") return "Active"
   if (s === "interview") return "Interview"
   if (s === "offer") return "Offer"
@@ -110,6 +115,7 @@ export interface Stats {
   total: number
   sent: number
   drafted: number
+  pending: number
   byBucket: Record<Bucket, number>
   bySector: Record<string, number>
   byChannel: Record<string, number>
@@ -118,11 +124,11 @@ export interface Stats {
   rejectionRate: number | null
 }
 
-/** Same rules as /html-report Step 2: drafted rows are excluded from every statistic but the breakdown. */
+/** Same rules as /html-report Step 2: pending, drafted and discarded rows are excluded from every statistic but the breakdown. */
 export function computeStats(apps: Application[]): Stats {
-  const byBucket: Record<Bucket, number> = { Drafted: 0, Active: 0, Interview: 0, Offer: 0, Hired: 0, "Rejected/Closed": 0 }
+  const byBucket: Record<Bucket, number> = { Pending: 0, Drafted: 0, Active: 0, Interview: 0, Offer: 0, Hired: 0, "Rejected/Closed": 0, Discarded: 0 }
   for (const a of apps) byBucket[a.bucket]++
-  const sent = apps.filter((a) => a.bucket !== "Drafted")
+  const sent = apps.filter((a) => !UNSENT.has(a.bucket))
   const bySector: Record<string, number> = {}
   const byChannel: Record<string, number> = {}
   for (const a of sent) {
@@ -150,6 +156,7 @@ export function computeStats(apps: Application[]): Stats {
     total: apps.length,
     sent: sent.length,
     drafted: byBucket.Drafted,
+    pending: byBucket.Pending,
     byBucket,
     bySector,
     byChannel,

@@ -1,7 +1,7 @@
 // Typed client for the @jobai/portal-core HTTP API.
 
-export type Bucket = "Drafted" | "Active" | "Interview" | "Offer" | "Hired" | "Rejected/Closed"
-export const STATUSES = ["drafted", "applied", "interview", "offer", "hired", "rejected", "no_response", "offer_declined", "withdrawn"] as const
+export type Bucket = "Pending" | "Drafted" | "Active" | "Interview" | "Offer" | "Hired" | "Rejected/Closed" | "Discarded"
+export const STATUSES = ["pending", "drafted", "applied", "interview", "offer", "hired", "rejected", "no_response", "offer_declined", "withdrawn", "discarded"] as const
 
 export interface DocRef {
   kind: "cv" | "cover_letter"
@@ -38,6 +38,8 @@ export interface Stats {
   total: number
   sent: number
   drafted: number
+  /** Shortlisted postings waiting for your decision. */
+  pending: number
   byBucket: Record<Bucket, number>
   bySector: Record<string, number>
   byChannel: Record<string, number>
@@ -98,6 +100,8 @@ export interface ApplyKit {
   documents: { cv: string | null; coverLetter: string | null }
   posting: string | null
   claudePrompt: string
+  /** Address from the CV's \email{...}; the prompt tells Claude to apply with it, not the browser's signed-in account. */
+  email?: string | null
   /** The server can open Claude Code with the browser extension on this prompt (POST apply-launch). */
   canLaunch?: boolean
 }
@@ -125,6 +129,7 @@ export interface Preferences {
   benefits: { extra_legal_preferred: boolean }
   freelance: { enabled: boolean; hours_min: number; hours_max: number; min_rate_usd_hour: number; allow_exclusivity: boolean }
   routine: { enabled: boolean; per_day: number; weekdays_only: boolean }
+  apply: { linkedin_url: string; portfolio_url: string }
   notes: string
 }
 
@@ -191,6 +196,14 @@ export class JobAIClient {
   }
   applyKit(id: string) {
     return this.call<ApplyKit>(`/applications/${encodeURIComponent(id)}/apply-kit`)
+  }
+  /** Instruction that turns a pending row into a drafted application with /apply. */
+  draftPrompt(id: string) {
+    return this.call<{ prompt: string; canLaunch: boolean }>(`/applications/${encodeURIComponent(id)}/draft-prompt`)
+  }
+  /** Opens Claude Code running /apply on a pending row, in a new window on the server's machine. */
+  launchDraft(id: string) {
+    return this.call<{ ok: true }>(`/applications/${encodeURIComponent(id)}/draft-launch`, { method: "POST", body: "{}" })
   }
   /** Opens Claude Code with Claude in Chrome on the apply prompt, in a new window on the server's machine. */
   launchApply(id: string) {

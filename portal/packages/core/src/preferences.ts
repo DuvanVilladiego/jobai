@@ -63,6 +63,11 @@ export interface Preferences {
     per_day: number
     weekdays_only: boolean
   }
+  /** Links Claude writes into application forms ("Aplicar con Claude"). Empty: none. */
+  apply: {
+    linkedin_url: string
+    portfolio_url: string
+  }
   notes: string
 }
 
@@ -91,6 +96,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   benefits: { extra_legal_preferred: false },
   freelance: { enabled: false, hours_min: 10, hours_max: 20, min_rate_usd_hour: 0, allow_exclusivity: false },
   routine: { enabled: false, per_day: 3, weekdays_only: true },
+  apply: { linkedin_url: "", portfolio_url: "" },
   notes: "",
 }
 
@@ -179,6 +185,12 @@ export function validate(p: Preferences): string[] {
   bool(p.routine.enabled, "routine.enabled")
   intIn(p.routine.per_day, 1, 10, "routine.per_day")
   bool(p.routine.weekdays_only, "routine.weekdays_only")
+  const url = (v: unknown, name: string) => {
+    if (typeof v !== "string" || v.length > 300) return e.push(`${name}: a link up to 300 characters`)
+    if (v && !/^https?:\/\/[^\s"'<>]+$/i.test(v)) e.push(`${name} must be a link starting with https://`)
+  }
+  url(p.apply.linkedin_url, "apply.linkedin_url")
+  url(p.apply.portfolio_url, "apply.portfolio_url")
   if (typeof p.notes !== "string" || p.notes.length > 2000) e.push("notes: text up to 2000 characters")
   return e
 }

@@ -3,6 +3,7 @@
 // that speaks the Fetch API. Everything is local: it reads and writes the
 // JobAI workspace folder given as `root`.
 
+import { readFile } from "node:fs/promises"
 import { isAbsolute, join, resolve } from "node:path"
 import { computeStats, listApplications, listPipeline, readPosting } from "./data.js"
 import { FileDenied, readDocument } from "./files.js"
@@ -35,7 +36,7 @@ export interface JobAIOptions {
    * Starts Claude Code with the browser extension (Claude in Chrome) on the apply prompt,
    * e.g. in a new terminal window. Without it, POST /applications/:id/apply-launch answers 501.
    */
-  launchClaude?: (prompt: string, cwd: string) => Promise<void>
+  launchClaude?: (prompt: string, cwd: string, task?: "apply" | "draft") => Promise<void>
 }
 
 const json = (data: unknown, status = 200) =>
@@ -85,16 +86,48 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
     return job
   }
 
+  /** The address in the CV's \email{...} (moderncv), so applications use it and not the browser's signed-in account. */
+  async function cvEmail(tex: string | null): Promise<string | null> {
+    if (!tex) return null
+    try {
+      // Skips commented-out lines (a % before \email).
+      const m = (await readFile(join(root, tex), "utf-8")).match(/^[^%\n]*\\email\{\s*([^\s{}@]+@[^\s{}@]+\.[^\s{}@]+)\s*\}/m)
+      return m ? m[1] : null
+    } catch {
+      return null
+    }
+  }
+
+  /** Instruction to turn a pending row into a drafted application with /apply. */
+  function draftPrompt(app: Awaited<ReturnType<typeof listApplications>>[number]): string {
+    return [
+      `/apply ${/^https?:\/\//.test(app.source) ? app.source : `(sin enlace: usa el anuncio archivado de ${app.company})`}`,
+      "",
+      `Es la vacante "${app.role}" de ${app.company}, que está en el seguimiento como pending (fecha ${app.date}).`,
+      "Ya decidí aplicar: evalúa el fit, prepara el CV y la carta, verifícalos y, al registrarla, cambia esa misma fila de pending a drafted (no agregues otra fila).",
+    ].join("\n")
+  }
+
   async function applyKit(app: Awaited<ReturnType<typeof listApplications>>[number]) {
     const abs = (p: string | null) => (p ? join(root, p) : null)
     const cv = app.documents.find((d) => d.kind === "cv")
     const cl = app.documents.find((d) => d.kind === "cover_letter")
     const { preferences: prefs } = await readPreferences(root)
     const rate = effectiveRate(prefs, prefs.salary.target_monthly ? await liveUsdCop(root) : null)
+    const email = await cvEmail(cv?.tex ?? null)
     const claudePrompt = [
       `Aplica con Claude in Chrome a la vacante "${app.role}" de ${app.company}.`,
       app.source ? `Enlace: ${app.source}` : "No hay enlace guardado: búscalo en el anuncio archivado.",
       `Adjunta el CV ${abs(cv?.pdf ?? null) ?? "(falta el PDF del CV)"} y la carta ${abs(cl?.pdf ?? null) ?? "(falta el PDF de la carta)"}.`,
+      email
+        ? `Usa el correo del CV, ${email}, en el campo de correo y para crear cuenta o iniciar sesión en el portal de empleo. No uses la cuenta con la que está abierto el navegador ni botones como "Continuar con Google" o "Sign in with Google". Si el sitio solo deja entrar con esa cuenta, o ya hay una sesión abierta con otro correo, detente y avísame.`
+        : "No encontré el correo en el CV: pregúntame cuál usar antes de escribir uno. No uses la cuenta con la que está abierto el navegador.",
+      prefs.apply.linkedin_url
+        ? `Si piden LinkedIn, usa ${prefs.apply.linkedin_url}.`
+        : "Si piden LinkedIn, déjalo vacío si es opcional; si es obligatorio, pregúntame.",
+      prefs.apply.portfolio_url
+        ? `Si piden portafolio, sitio web o GitHub, usa ${prefs.apply.portfolio_url}.`
+        : "Si piden portafolio o sitio web, déjalo vacío si es opcional; si es obligatorio, pregúntame. No inventes un enlace.",
       "Llena el formulario con mi perfil y redacta las respuestas abiertas, pero NO lo envíes: déjalo listo y avísame para que yo dé el clic final.",
       prefs.salary.target_monthly
         ? `Si piden salario deseado, escribe COP ${prefs.salary.target_monthly.toLocaleString("es-CO")} mensuales${prefs.salary.negotiable_note ? ` (${prefs.salary.negotiable_note})` : ""}; si lo piden en USD, ${Math.round(prefs.salary.target_monthly / rate)} al mes.`
@@ -104,6 +137,7 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
       application: app,
       applyUrl: app.source || null,
       documents: { cv: cv?.pdf ?? null, coverLetter: cl?.pdf ?? null },
+      email,
       posting: await readPosting(root, app),
       claudePrompt,
     }
@@ -234,7 +268,7 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
           expect: body.expect,
           status: body.status as Status,
           note: `portal: ${body.expect.status} -> ${body.status}${body.note ? ` (${String(body.note).replace(/\s+/g, " ").slice(0, 200)})` : ""}`,
-          setDate: body.expect.status === "drafted" && body.status === "applied" ? today : undefined,
+          setDate: (body.expect.status === "drafted" || body.expect.status === "pending") && body.status === "applied" ? today : undefined,
         })
         const mirrorError = await syncApps({ origin: "portal", note: body.note ? String(body.note).slice(0, 200) : undefined })
         return json({ application: row, mirrorError })
@@ -247,6 +281,21 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
         if (!app) return fail(404, "application not found", "NOT_FOUND")
         await opts.launchClaude((await applyKit(app)).claudePrompt, root)
         return json({ ok: true })
+      }
+      // A pending row: open Claude Code on /apply for that posting, which drafts the CV and letter and moves the row to drafted.
+      if (seg[0] === "applications" && seg[2] === "draft-launch" && seg.length === 3 && m === "POST") {
+        const denied = writeAllowed(req)
+        if (denied) return denied
+        if (!opts.launchClaude) return fail(501, "this server cannot start Claude Code: copy the instruction instead", "LAUNCH_UNAVAILABLE")
+        const app = (await listApplications(root)).find((a) => a.id === seg[1])
+        if (!app) return fail(404, "application not found", "NOT_FOUND")
+        await opts.launchClaude(draftPrompt(app), root, "draft")
+        return json({ ok: true })
+      }
+      if (m === "GET" && seg[0] === "applications" && seg[2] === "draft-prompt" && seg.length === 3) {
+        const app = (await listApplications(root)).find((a) => a.id === seg[1])
+        if (!app) return fail(404, "application not found", "NOT_FOUND")
+        return json({ prompt: draftPrompt(app), canLaunch: Boolean(opts.launchClaude) })
       }
       if (m === "GET" && seg[0] === "applications" && seg[2] === "apply-kit" && seg.length === 3) {
         const app = (await listApplications(root)).find((a) => a.id === seg[1])

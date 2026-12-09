@@ -9,6 +9,7 @@
 //   JOBAI_PORT=4317
 //   JOBAI_TOKEN=<random string>           required on writes when set (the launcher sets a fresh one per session)
 //   JOBAI_APPLY_MODEL=haiku               model for "Aplicar con Claude" (default haiku)
+//   JOBAI_DRAFT_MODEL=sonnet              model for "Preparar postulación" on pending rows (default sonnet)
 //   GOOGLE_CLIENT_ID=...                  Gmail OAuth client (type Web application, redirect URI registered)
 //   GOOGLE_CLIENT_SECRET=...
 //   JOBAI_DATABASE_URL=postgres://... | sqlite:./jobai.sqlite   optional mirror (JOBAI_* tables)

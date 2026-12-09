@@ -23,8 +23,10 @@ Read in parallel:
 
 2. **`documents/applications/*/outcome.md`** — for each resolved application, read the outcome file to get the exact interview stages reached (the checkboxes) and any notes. Merge this into the matching tracker row by company+role fuzzy match (lowercase, ignore punctuation). If an archive exists for a row but there is no match, attach it as extra context anyway.
 
-Status normalisation — map tracker values to six canonical buckets before computing stats:
+Status normalisation — map tracker values to eight canonical buckets before computing stats:
+- `pending` → **Pending** (shortlisted by the daily routine, waiting for the candidate's decision; no documents yet)
 - `drafted` → **Drafted** (documents written by `/apply`, not yet submitted)
+- `discarded` → **Discarded** (the candidate chose not to apply)
 - `applied` → **Active** (resume submitted, no further signal)
 - `interview` → **Interview**
 - `offer` → **Offer**
@@ -42,7 +44,7 @@ Status normalisation — map tracker values to six canonical buckets before comp
 
 From the normalised data compute:
 
-**Drafted rows are excluded from every statistic below** — they were never submitted. Report the Drafted count on its own, and include it only in the status breakdown.
+**Pending, Drafted and Discarded rows are excluded from every statistic below** — none of them was submitted. Report the Pending and Drafted counts on their own, and include all three only in the status breakdown.
 
 - **Total applications**
 - **By status bucket:** count per bucket

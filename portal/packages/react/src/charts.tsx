@@ -93,6 +93,7 @@ export function StatCards({ stats, client, className }: StatsProps) {
   if (!s) return <Scope className={className}>{fallback}</Scope>
   const cards: [string, number, string][] = [
     ["Enviadas", s.sent, "var(--ink)"],
+    ["Pendientes", s.pending ?? 0, STATUS_COLORS.Pending],
     ["Borradores", s.drafted, STATUS_COLORS.Drafted],
     ["Activas", s.byBucket.Active, STATUS_COLORS.Active],
     ["Entrevista", s.byBucket.Interview, STATUS_COLORS.Interview],

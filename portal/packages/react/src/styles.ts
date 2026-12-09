@@ -3,12 +3,14 @@
 // Theme them from outside with the --jobai-* custom properties: docs/theming.md
 
 export const STATUS_COLORS: Record<string, string> = {
+  Pending: "#0ea5e9",
   Drafted: "#64748b",
   Active: "#3b82f6",
   Interview: "#f59e0b",
   Offer: "#8b5cf6",
   Hired: "#22c55e",
   "Rejected/Closed": "#ef4444",
+  Discarded: "#a1a1aa",
 }
 
 export const CSS = `
