@@ -3,7 +3,7 @@
 //
 //   bun run portal/server/server.ts            (from the JobAI folder)
 //   bun run portal/server/server.ts --idle     shut down after JOBAI_IDLE_MINUTES without requests
-//                                              (what the jobai:// launcher uses)
+//                                              (the jobai:// launcher adds it only with JOBAI_IDLE_SHUTDOWN=true)
 //
 // Optional settings, read from portal/.env (git-ignored):
 //   JOBAI_PORT=4317
@@ -17,6 +17,7 @@
 //   JOBAI_DB_PREFIX=JOBAI_
 //   JOBAI_ALLOWED_ORIGINS=https://your-panel.dev,http://localhost:3000
 //                                         hosts that embed <jobai-portal> (served at /jobai-portal.js)
+//   JOBAI_IDLE_SHUTDOWN=true              launcher: start with --idle (off by default: the server stays on)
 //   JOBAI_IDLE_MINUTES=20                 with --idle: minutes without requests before shutting down
 
 import { randomBytes, timingSafeEqual } from "node:crypto"
