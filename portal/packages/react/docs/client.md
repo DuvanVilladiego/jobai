@@ -18,6 +18,9 @@ Dentro de un proveedor, pídelo con `useJobAIClient()`. Después de escribir, ll
 | `setStatus(app, status, note?)` | `POST /applications/:id/status` | sí |
 | `applyKit(id)` | `GET /applications/:id/apply-kit` | |
 | `fileUrl(path, download?)` | URL de `GET /files` | |
+| `changes()` (sello que cambia cuando cambian los archivos) | `GET /changes` | |
+| `prepareStatus()` | `GET /prepare/status` | |
+| `removeDuplicates()` | `POST /applications/dedupe` | sí |
 | `pipeline()` | `GET /pipeline` | |
 | `trackPipeline(keys \| "all")` (pasa vacantes nuevas al seguimiento como `pending`) | `POST /pipeline/track` | sí |
 | `batch(ids, task, launch)` (`task` `draft` o `apply`; varias filas en una sola sesión de Claude Code) | `POST /applications/batch` | sí |

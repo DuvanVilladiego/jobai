@@ -3,12 +3,13 @@
 // that speaks the Fetch API. Everything is local: it reads and writes the
 // JobAI workspace folder given as `root`.
 
+import { existsSync } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { isAbsolute, join, resolve } from "node:path"
-import { computeStats, listApplications, listPipeline, readPosting, type PipelineJob } from "./data.js"
+import { changeStamp, computeStats, listApplications, listPipeline, readPosting, type PipelineJob } from "./data.js"
 import { FileDenied, readDocument } from "./files.js"
 import * as gmail from "./gmail.js"
-import { appendRows, STATUSES, TrackerConflict, updateStatus, type Status } from "./tracker.js"
+import { appendRows, removeDuplicates, sameJob, STATUSES, TrackerConflict, updateStatus, type Status } from "./tracker.js"
 import { derived, effectiveRate, PreferencesConflict, PreferencesInvalid, readPreferences, writePreferences } from "./preferences.js"
 import { liveUsdCop } from "./fx.js"
 import { mirror, type JobAISink } from "./sink.js"
@@ -35,16 +36,23 @@ export interface JobAIOptions {
   /**
    * Starts Claude Code with the browser extension (Claude in Chrome) on the apply prompt,
    * e.g. in a new terminal window. Without it, POST /applications/:id/apply-launch answers 501.
-   * A list of prompts is a queue: run them one after another, each in a fresh unattended session.
+   * A list of prompts is a queue: run them in fresh unattended sessions, split across
+   * `workers` parallel runners. It may return one file per runner that appears when that
+   * runner finishes, so the handler can tell when the whole queue is done.
    */
-  launchClaude?: (prompt: string | string[], cwd: string, task?: "apply" | "draft") => Promise<void>
+  launchClaude?: (
+    prompt: string | string[],
+    cwd: string,
+    task?: "apply" | "draft",
+    options?: { workers?: number },
+  ) => Promise<void | { doneFiles?: string[] }>
 }
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } })
 const fail = (status: number, error: string, code: string) => json({ error, code }, status)
 
-/** The request handler, plus busy(): true while background work (a Gmail scan) runs, so a host can wait before shutting down. */
+/** The request handler, plus busy(): true while background work (a Gmail scan, a Preparar queue) runs, so a host can wait before shutting down. */
 export type JobAIHandler = ((req: Request) => Promise<Response>) & { busy(): boolean }
 
 export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
@@ -85,6 +93,49 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
         job.finishedAt = new Date().toISOString()
       })
     return job
+  }
+
+  // "Preparar" queue: which rows it took and the files its runners leave when they finish.
+  // Progress is read from the tracker itself: a row is done once it has every document it
+  // was missing, left pending/drafted, or was deleted because it did not qualify.
+  interface PrepareJob {
+    startedAt: string
+    finishedAt?: string
+    workers: number
+    items: { company: string; role: string; source: string }[]
+    doneFiles: string[]
+  }
+  let prepareJob: PrepareJob | null = null
+  const runnersDone = (job: PrepareJob) => job.doneFiles.length > 0 && job.doneFiles.every((f) => existsSync(f))
+  async function prepareStatus() {
+    const job = prepareJob
+    if (!job) return null
+    const apps = await listApplications(root)
+    const done = job.items.filter((it) => {
+      const a = apps.find((x) => sameJob(x, it))
+      return !a || !["pending", "drafted"].includes(a.status) || missingDocs(a).length === 0
+    }).length
+    const total = job.items.length
+    const finished = done === total || runnersDone(job)
+    if (finished && !job.finishedAt) job.finishedAt = new Date().toISOString()
+    return { total, done, percent: total ? Math.round((100 * done) / total) : 100, finished, workers: job.workers, startedAt: job.startedAt, finishedAt: job.finishedAt ?? null }
+  }
+
+  /** Documents a row still lacks (no compiled PDF). */
+  const missingDocs = (a: App): ("cv" | "cover_letter")[] =>
+    (["cv", "cover_letter"] as const).filter((k) => !a.documents.find((d) => d.kind === k)?.pdf)
+
+  /** Queue /apply on rows that still need documents, split across parallel runners. */
+  async function startPrepare(apps: App[], workers: number) {
+    if (!opts.launchClaude) return false
+    const r = await opts.launchClaude(apps.map((a, i) => queuedDraftPrompt(a, i + 1, apps.length)), root, "draft", { workers })
+    prepareJob = {
+      startedAt: new Date().toISOString(),
+      workers: Math.min(workers, apps.length),
+      items: apps.map((a) => ({ company: a.company, role: a.role, source: a.source })),
+      doneFiles: (r && r.doneFiles) || [],
+    }
+    return true
   }
 
   /** The address in the CV's \email{...} (moderncv), so applications use it and not the browser's signed-in account. */
@@ -147,23 +198,35 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
   /** Most drafted rows one "apply" batch opens in the browser at once (draft batches run as a queue, no limit). */
   const BATCH_MAX = 15
 
-  /** Best fit first, at most `max` rows (preferences apply.max_prepare); the rest stay pending. */
+  /**
+   * Rows worth a Preparar run: pending or drafted and still missing a document (the rest are
+   * skipped, so selecting everything costs no tokens on finished rows). Best fit first, at
+   * most `max` (preferences apply.max_prepare); the rest stay as they are.
+   */
   function capPrepare(apps: App[], max: number): { take: App[]; left: number } {
-    const sorted = [...apps].sort((a, b) => (b.fit ?? -1) - (a.fit ?? -1))
+    const sorted = apps
+      .filter((a) => (a.status === "pending" || a.status === "drafted") && missingDocs(a).length > 0)
+      .sort((a, b) => (b.fit ?? -1) - (a.fit ?? -1))
     return { take: sorted.slice(0, max), left: Math.max(0, sorted.length - max) }
   }
 
-  /** One queued, unattended /apply run on a pending row: nobody is at the keyboard to answer. */
+  /** One queued, unattended /apply run on a row that lacks documents: nobody is at the keyboard to answer. */
   function queuedDraftPrompt(app: App, i: number, n: number): string {
     const link = /^https?:\/\//.test(app.source) ? app.source : "sin enlace: usa el anuncio archivado"
+    const miss = missingDocs(app)
+    const have = app.documents.filter((d) => d.pdf).map((d) => `${d.kind === "cv" ? "CV" : "carta"} ya hecho: ${d.tex ?? d.pdf}`)
+    const todo = miss.length === 2 ? "el CV y la carta" : miss[0] === "cv" ? "solo el CV" : "solo la carta"
     return [
       `/apply ${link}`,
       "",
-      `Vacante ${i} de ${n} de una cola: "${app.role}" de ${app.company}, fila ${app.id} del seguimiento (job_search_tracker.csv), estado pending, fecha ${app.date}.`,
-      "Corres sin nadie al teclado: no hagas preguntas ni esperes confirmación. El candidato ya decidió aplicar; tomar la vacante de la cola es su visto bueno para pasar de la evaluación a redactar.",
-      "Si esa fila ya no está en pending, si la vacante cerró o no se puede leer, si falla un deal-breaker o el fit sale malo, no prepares documentos: deja la fila como está y explica el motivo.",
-      "Si todo va bien: sigue el flujo completo de /apply (skill apply), prepara el CV y la carta, compílalos y verifícalos, y al registrarla cambia esa misma fila de pending a drafted (no agregues otra fila).",
-      "Termina con una sola línea: RESULTADO: drafted, o RESULTADO: omitida - <motivo>.",
+      `Vacante ${i} de ${n} de una cola: "${app.role}" de ${app.company}, en el seguimiento (job_search_tracker.csv) con estado ${app.status}, fecha ${app.date}. Búscala por empresa y rol: el número de fila puede cambiar mientras corre la cola.`,
+      "Corres sin nadie al teclado y otras sesiones trabajan en paralelo en otras vacantes: no hagas preguntas ni esperes confirmación, y toca solo la fila de esta vacante. El candidato ya decidió aplicar; tomar la vacante de la cola es su visto bueno para pasar de la evaluación a redactar.",
+      `Documentos a generar: ${todo}.${have.length ? ` No rehagas lo que ya existe (${have.join("; ")}).` : ""} Para ahorrar tokens: si el anuncio dice que no se pide carta de presentación o el formulario no deja adjuntarla, no la hagas y anótalo en notes ("sin carta: el anuncio no la pide").`,
+      "Si esa fila ya no está en pending ni en drafted, no hagas nada y explica por qué.",
+      `Si la vacante no cumple (cerró o ya no existe, falla un deal-breaker, o el fit sale malo), no prepares documentos y bórrala del seguimiento con este comando, que además la marca como descartada para que no vuelva a Vacantes nuevas: bun portal/server/drop-posting.ts --company ${JSON.stringify(app.company)} --role ${JSON.stringify(app.role)} --source ${JSON.stringify(app.source)} --reason "<motivo corto>"`,
+      "Si la vacante no se puede leer por un error de red pasajero, no la borres: déjala en pending y explica el motivo.",
+      "Si todo va bien: sigue el flujo completo de /apply (skill apply), prepara esos documentos, compílalos y verifícalos, y al registrarla deja esa misma fila en drafted con las rutas de los documentos (no agregues otra fila).",
+      "Termina con una sola línea: RESULTADO: drafted, RESULTADO: borrada - <motivo>, o RESULTADO: omitida - <motivo>.",
     ].join("\n")
   }
   type App = Awaited<ReturnType<typeof listApplications>>[number]
@@ -242,6 +305,9 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
         if (!app) return fail(404, "application not found", "NOT_FOUND")
         return json({ application: app, posting: await readPosting(root, app) })
       }
+      if (m === "GET" && path === "/prepare/status") return json({ prepare: await prepareStatus() })
+      // Cheap change signal for live pages: poll it and refetch when it changes.
+      if (m === "GET" && path === "/changes") return json({ stamp: await changeStamp(root) })
       if (m === "GET" && path === "/pipeline") {
         const { preferences } = await readPreferences(root)
         return json({ jobs: await listPipeline(root, [...(opts.excludeCompanies ?? []), ...preferences.companies.excluded]) })
@@ -259,16 +325,31 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
         const jobs = (await listPipeline(root, [...(opts.excludeCompanies ?? []), ...preferences.companies.excluded])).filter((j) => body.all || keys.includes(j.key))
         const today = new Date().toISOString().slice(0, 10)
         const res = await appendRows(root, jobs.map((j) => pendingRow(j, today)))
-        const mirrorError = res.added.length ? await syncApps({ origin: "portal", note: `${res.added.length} vacantes pasadas a seguimiento` }) : null
-        const rows = res.added.map((r) => ({ id: r.id, company: r.company, role: r.role }))
+        // Rows tracked twice (e.g. by the daily routine and by hand) lose their extra pending copy.
+        const dedupe = await removeDuplicates(root)
+        const mirrorError = res.added.length || dedupe.removed.length ? await syncApps({ origin: "portal", note: `${res.added.length} vacantes pasadas a seguimiento` }) : null
+        // Ids shift when duplicates are deleted: find the moved rows again by company and role.
+        const now = await listApplications(root)
+        const rows = res.added
+          .map((r) => now.find((a) => a.company === r.company && a.role === r.role && a.status === "pending"))
+          .filter((a): a is App => Boolean(a))
+          .map((a) => ({ id: a.id, company: a.company, role: a.role }))
         let prepared: { count: number; left: number; launched: boolean; prompt: string } | null = null
         if (body.prepare && res.added.length) {
           const ids = new Set(rows.map((r) => r.id))
-          const { take, left } = capPrepare((await listApplications(root)).filter((a) => ids.has(a.id) && a.status === "pending"), preferences.apply.max_prepare)
-          if (opts.launchClaude) await opts.launchClaude(take.map((a, i) => queuedDraftPrompt(a, i + 1, take.length)), root, "draft")
-          prepared = { count: take.length, left, launched: Boolean(opts.launchClaude), prompt: await batchPrompt(take, "draft") }
+          const { take, left } = capPrepare((await listApplications(root)).filter((a) => ids.has(a.id)), preferences.apply.max_prepare)
+          const launched = take.length ? await startPrepare(take, preferences.apply.workers) : false
+          prepared = { count: take.length, left, launched, prompt: await batchPrompt(take, "draft") }
         }
-        return json({ added: res.added.length, skipped: res.skipped, rows, prepared, mirrorError })
+        return json({ added: res.added.length, skipped: res.skipped, rows, prepared, duplicatesRemoved: dedupe.removed.length, mirrorError })
+      }
+      // Delete extra pending copies of postings tracked twice.
+      if (m === "POST" && path === "/applications/dedupe") {
+        const denied = writeAllowed(req)
+        if (denied) return denied
+        const res = await removeDuplicates(root)
+        const mirrorError = res.removed.length ? await syncApps({ origin: "portal", note: `${res.removed.length} duplicados borrados` }) : null
+        return json({ ...res, mirrorError })
       }
       if (m === "GET" && path === "/files") {
         const p = url.searchParams.get("path") ?? ""
@@ -372,18 +453,22 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
         const ids = Array.isArray(body.ids) ? body.ids.filter((i): i is string => typeof i === "string") : []
         if (!task || !ids.length) return fail(400, 'body needs { ids: [...], task: "draft" | "apply" }', "BAD_REQUEST")
         if (task === "apply" && ids.length > BATCH_MAX) return fail(400, `at most ${BATCH_MAX} applications per apply batch`, "BAD_REQUEST")
-        const want = task === "draft" ? "pending" : "drafted"
+        const want = task === "draft" ? "pending or drafted with a missing document" : "drafted"
         const all = await listApplications(root)
-        const matching = ids.map((id) => all.find((a) => a.id === id)).filter((a): a is App => Boolean(a) && a!.status === want)
+        const chosen = ids.map((id) => all.find((a) => a.id === id)).filter((a): a is App => Boolean(a))
+        const { preferences: prefs } = await readPreferences(root)
+        const capped = task === "draft" ? capPrepare(chosen, prefs.apply.max_prepare) : { take: chosen.filter((a) => a.status === "drafted"), left: 0 }
+        const matching = task === "draft" ? [...capped.take] : capped.take
         if (!matching.length) return fail(400, `none of the selected rows is ${want}`, "BAD_REQUEST")
-        const { take: apps, left } = task === "draft" ? capPrepare(matching, (await readPreferences(root)).preferences.apply.max_prepare) : { take: matching, left: 0 }
+        const { take: apps, left } = capped
         const prompt = await batchPrompt(apps, task)
         if (body.launch) {
           if (!opts.launchClaude) return fail(501, "this server cannot start Claude Code: copy the instruction instead", "LAUNCH_UNAVAILABLE")
           // Drafting runs as a queue (one fresh session per row); applying stays one browser session.
-          await opts.launchClaude(task === "draft" ? apps.map((a, i) => queuedDraftPrompt(a, i + 1, apps.length)) : prompt, root, task)
+          if (task === "draft") await startPrepare(apps, prefs.apply.workers)
+          else await opts.launchClaude(prompt, root, task)
         }
-        return json({ prompt, count: apps.length, left, skipped: ids.length - matching.length, launched: Boolean(body.launch), canLaunch: Boolean(opts.launchClaude) })
+        return json({ prompt, count: apps.length, left, skipped: ids.length - apps.length - left, launched: Boolean(body.launch), canLaunch: Boolean(opts.launchClaude) })
       }
       if (seg[0] === "applications" && seg[2] === "apply-launch" && seg.length === 3 && m === "POST") {
         const denied = writeAllowed(req)
@@ -461,5 +546,7 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
       return fail(500, e instanceof Error ? e.message : String(e), "INTERNAL_ERROR")
     }
   }
-  return Object.assign(handler, { busy: () => scanJob?.running === true })
+  return Object.assign(handler, {
+    busy: () => scanJob?.running === true || (prepareJob !== null && !prepareJob.finishedAt && !runnersDone(prepareJob)),
+  })
 }

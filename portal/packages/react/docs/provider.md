@@ -18,6 +18,7 @@ import { JobAIProvider } from "jobai-portal-react"
 | `token` | `string` | — | Se envía como `X-JobAI-Token` en las escrituras. |
 | `client` | `JobAIClient` | — | Un cliente propio. Tiene prioridad sobre `apiBase` y `token`. |
 | `styles` | `boolean` | `true` | Inyecta la hoja de estilos por defecto. Con `false`, das estilo tú a las clases `jobai-*` (ver [theming.md](theming.md)). |
+| `live` | `number` | `4000` | Actualización en vivo: cada tantos ms pregunta a `GET /changes` si cambiaron en disco el tracker, las vacantes de `/scrape` o las propuestas de Gmail, y recarga si cambiaron (solo con la página visible). `0` la apaga. |
 | `children` | `ReactNode` | — | Tu panel. |
 
 ## Hooks

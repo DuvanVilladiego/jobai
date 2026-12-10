@@ -1,6 +1,6 @@
 # ApplicationsTable
 
-La tabla de postulaciones del tracker, con filtros por estado, sector y origen (**Desde Vacantes nuevas**, o solo las movidas hoy) y una búsqueda por texto. Va ordenada de la más reciente a la más antigua. Al hacer clic en una fila (o Enter con el foco en ella) se abre el [`ApplicationDrawer`](application-drawer.md), salvo que pases `onOpen`.
+La tabla de postulaciones del tracker, ordenada por fit (de mayor a menor), con filtros por estado, sector y origen (**Desde Vacantes nuevas**, o solo las movidas hoy) y una búsqueda por texto. Va ordenada por fit, de mayor a menor; a igual fit, la más reciente primero. Al hacer clic en una fila (o Enter con el foco en ella) se abre el [`ApplicationDrawer`](application-drawer.md), salvo que pases `onOpen`.
 
 ```tsx
 <ApplicationsTable />
@@ -26,8 +26,9 @@ Columnas (`APPLICATION_COLUMNS`): `date`, `company`, `role`, `sector`, `status`,
 
 Marca varias filas (la casilla del encabezado marca las visibles con los filtros actuales) y aparece una barra:
 
-- **Preparar postulaciones**: toma todas las filas `pending` marcadas y abre una ventana que las prepara en cola: una sesión nueva y desatendida de Claude Code (`claude -p`, Sonnet) por vacante, una tras otra, hasta terminar. Cada fila pasa a `drafted` al quedar lista; las que no sirven (cerradas, deal-breaker) quedan en `pending` con el motivo en la ventana.
+- **Preparar postulaciones**: de las filas marcadas toma solo las `pending` o `drafted` a las que les falta algún documento (las demás se omiten, así marcar todo no gasta tokens) y las reparte entre varias sesiones de Claude Code en paralelo (`claude -p`, Sonnet; *Sesiones de Claude en paralelo* en Preferencias, máximo 5, en ventanas minimizadas). Cada sesión genera solo los documentos que faltan y deja la fila en `drafted`; las vacantes que no cumplen (cerradas, deal-breaker, fit malo) se borran del seguimiento y quedan como descartadas en Vacantes nuevas. El avance se ve en vivo con [`PrepareProgress`](prepare-progress.md).
 - **Aplicar con Claude**: toma las filas `drafted` y abre una sola sesión de Claude Code con el navegador (Haiku) que llena cada formulario en su propia pestaña, sin enviar ninguno, y al final lista cuáles quedaron listos.
+- **Quitar duplicadas** (junto a los filtros): borra las filas `pending` repetidas de una vacante que ya está en el seguimiento (mismo ID de anuncio, o misma empresa y rol sin contar tildes ni signos).
 - **Descartar**: pasa las filas `pending` a `discarded`, una por una, tras confirmar.
 
 **Aplicar con Claude** admite hasta `BATCH_MAX` (15) filas por bloque; las demás se ignoran y se avisa. Preparar toma como máximo `apply.max_prepare` de Preferencias (por defecto 20), las de mejor fit primero. Si el servidor no puede abrir Claude Code, la instrucción se copia al portapapeles.

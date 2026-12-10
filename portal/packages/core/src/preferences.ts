@@ -69,6 +69,8 @@ export interface Preferences {
     portfolio_url: string
     /** Most pending rows one "Preparar" queue drafts (best fit first); the rest stay pending. */
     max_prepare: number
+    /** Claude sessions a Preparar queue runs in parallel (1-5). */
+    workers: number
   }
   notes: string
 }
@@ -98,7 +100,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   benefits: { extra_legal_preferred: false },
   freelance: { enabled: false, hours_min: 10, hours_max: 20, min_rate_usd_hour: 0, allow_exclusivity: false },
   routine: { enabled: false, per_day: 3, weekdays_only: true },
-  apply: { linkedin_url: "", portfolio_url: "", max_prepare: 20 },
+  apply: { linkedin_url: "", portfolio_url: "", max_prepare: 20, workers: 5 },
   notes: "",
 }
 
@@ -194,6 +196,7 @@ export function validate(p: Preferences): string[] {
   url(p.apply.linkedin_url, "apply.linkedin_url")
   url(p.apply.portfolio_url, "apply.portfolio_url")
   intIn(p.apply.max_prepare, 1, 200, "apply.max_prepare")
+  intIn(p.apply.workers, 1, 5, "apply.workers")
   if (typeof p.notes !== "string" || p.notes.length > 2000) e.push("notes: text up to 2000 characters")
   return e
 }

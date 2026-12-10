@@ -5,7 +5,8 @@
 
 import { useCallback, useEffect, useState } from "react"
 import type { JobAIClient, PipelineJob } from "./api.js"
-import { Scope, useJobAIClient, useNotifyChanged } from "./context.js"
+import { Scope, useJobAIClient, useJobAIContext, useNotifyChanged } from "./context.js"
+import { askNotificationPermission } from "./PrepareProgress.js"
 
 export interface PipelineProps {
   client?: JobAIClient
@@ -28,6 +29,7 @@ const alertOf = (j: PipelineJob): string | null => {
 export function Pipeline({ client, className, intro = true, limit, actions = true }: PipelineProps) {
   const c = useJobAIClient(client)
   const changed = useNotifyChanged()
+  const version = useJobAIContext()?.version ?? 0 // bumps on every change, including live ones
   const [jobs, setJobs] = useState<PipelineJob[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [sel, setSel] = useState<Set<string>>(new Set())
@@ -38,17 +40,18 @@ export function Pipeline({ client, className, intro = true, limit, actions = tru
   const load = useCallback(() => {
     c.pipeline().then((r) => setJobs(r.jobs)).catch((e) => setErr(String(e.message ?? e)))
   }, [c])
-  useEffect(load, [load])
+  useEffect(load, [load, version])
 
   const track = async (keys: string[] | "all") => {
     setBusy(true)
     setMsg(null)
     setErr(null)
     try {
+      if (prepare) askNotificationPermission()
       const r = await c.trackPipeline(keys, prepare)
-      let text = `${r.added} vacante${r.added === 1 ? "" : "s"} pasada${r.added === 1 ? "" : "s"} a Postulaciones.${r.skipped ? ` ${r.skipped} ya estaban.` : ""}`
+      let text = `${r.added} vacante${r.added === 1 ? "" : "s"} pasada${r.added === 1 ? "" : "s"} a Postulaciones.${r.skipped ? ` ${r.skipped} ya estaban.` : ""}${r.duplicatesRemoved ? ` Borré ${r.duplicatesRemoved} duplicada${r.duplicatesRemoved === 1 ? "" : "s"}.` : ""}`
       if (r.prepared) {
-        if (r.prepared.launched) text += ` Se abrió una ventana que prepara CV y carta de las ${r.prepared.count}, una por una, hasta terminar; cada una pasa a drafted al quedar lista.${r.prepared.left ? ` Por el máximo configurado en Preferencias, otras ${r.prepared.left} quedan en pending.` : ""}`
+        if (r.prepared.launched) text += ` Preparando CV y carta de ${r.prepared.count} con sesiones de Claude en paralelo; cada una pasa a drafted al quedar lista y el avance se ve arriba, en vivo.${r.prepared.left ? ` Por el máximo configurado en Preferencias, otras ${r.prepared.left} quedan en pending.` : ""}`
         else {
           await navigator.clipboard?.writeText(r.prepared.prompt)
           text += ` Este servidor no puede abrir Claude Code: copié la instrucción para preparar ${r.prepared.count}; pégala en Claude Code.`
@@ -105,7 +108,7 @@ export function Pipeline({ client, className, intro = true, limit, actions = tru
           <button className="jobai-btn" disabled={busy} onClick={() => track("all")}>
             Pasar todas ({jobs.length})
           </button>
-          <label className="jobai-muted" style={{ display: "inline-flex", alignItems: "center", gap: 6 }} title="Corre /apply en cada vacante movida, una tras otra (una sesión de Claude nueva por vacante), y cada una pasa a drafted">
+          <label className="jobai-muted" style={{ display: "inline-flex", alignItems: "center", gap: 6 }} title="Corre /apply en las vacantes movidas, repartidas entre sesiones de Claude en paralelo; cada una pasa a drafted">
             <input type="checkbox" checked={prepare} onChange={(e) => setPrepare(e.target.checked)} />
             Preparar CV y carta al pasarlas
           </label>

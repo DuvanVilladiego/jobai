@@ -10,6 +10,7 @@ import { Dashboard } from "./charts.js"
 import { JobAIProvider, useApplications, useJobAIContext } from "./context.js"
 import { Mail } from "./Mail.js"
 import { Pipeline } from "./Pipeline.js"
+import { PrepareProgress } from "./PrepareProgress.js"
 import { PreferencesForm } from "./Preferences.js"
 import { ProfileFiles } from "./Profile.js"
 import { RefreshButton, SyncButton } from "./Toolbar.js"
@@ -93,6 +94,7 @@ function PortalBody({ title = "JobAI · Postulaciones", showHeader = true, tabs,
       </div>
       <div className="jobai-body" role="tabpanel">
         {error && <div className="jobai-err">No se pudo cargar: {error}</div>}
+        <PrepareProgress />
         {content(tab)}
       </div>
     </div>

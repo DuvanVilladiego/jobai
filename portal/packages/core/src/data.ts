@@ -2,7 +2,7 @@
 // posting), dashboard stats (same rules as /html-report) and the scraped-job
 // pipeline from job_scraper/seen_jobs.json.
 
-import { readFile, readdir, stat } from "node:fs/promises"
+import { readFile, readdir, rename, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { FINAL, normalizeStatus, readTracker, sameJob, type TrackerRow } from "./tracker.js"
 
@@ -244,4 +244,52 @@ export async function listArchives(root: string): Promise<string[]> {
   } catch {
     return []
   }
+}
+
+/**
+ * Mark the scraped posting(s) matching a job as skipped in job_scraper/seen_jobs.json, with the
+ * reason in notes, so a posting removed from the tracker does not come back to Vacantes nuevas.
+ * Returns how many entries changed. Every other entry and field is kept.
+ */
+export async function skipScraped(root: string, job: { company: string; role: string; source: string }, reason: string): Promise<number> {
+  const path = join(root, "job_scraper", "seen_jobs.json")
+  let raw: string
+  try {
+    raw = await readFile(path, "utf-8")
+  } catch {
+    return 0
+  }
+  const data = JSON.parse(raw)
+  const seen: Record<string, any> = data.seen ?? {}
+  let n = 0
+  for (const v of Object.values(seen)) {
+    if (!v || !sameJob(job, { company: String(v.company ?? ""), role: String(v.title ?? ""), source: String(v.url ?? "") })) continue
+    v.status = "skipped"
+    v.notes = `${new Date().toISOString().slice(0, 10)} no cumple al preparar: ${reason}`.slice(0, 300)
+    n++
+  }
+  if (!n) return 0
+  const tmp = `${path}.tmp-${process.pid}`
+  // Same shape the Python tools write (indent 2, raw UTF-8), keeping the line endings of the file.
+  const eol = raw.includes("\r\n") ? "\r\n" : "\n"
+  const body = JSON.stringify(data, null, 2).replace(/\n/g, eol) + (/\n$/.test(raw) ? eol : "")
+  await writeFile(tmp, body, "utf-8")
+  await rename(tmp, path)
+  return n
+}
+
+/** Changes whenever the tracker, the scraped jobs or the Gmail proposals change on disk (for live pages). */
+export async function changeStamp(root: string): Promise<string> {
+  const files = ["job_search_tracker.csv", join("job_scraper", "seen_jobs.json"), join("gmail_sync", "pending.json")]
+  const parts = await Promise.all(
+    files.map(async (f) => {
+      try {
+        const s = await stat(join(root, f))
+        return `${s.mtimeMs}:${s.size}`
+      } catch {
+        return "-"
+      }
+    }),
+  )
+  return parts.join("|")
 }

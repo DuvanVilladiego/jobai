@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseCsv, csvLine } from "./csv.js"
-import { readTracker, updateStatus, TrackerConflict } from "./tracker.js"
+import { postingKey, readTracker, removeDuplicates, sameJob, updateStatus, TrackerConflict } from "./tracker.js"
 import { readDocument, FileDenied } from "./files.js"
 import { detectSignal, matchApp, propose, type EmailMessage } from "./classify.js"
 import { archiveSlug, computeStats, listApplications } from "./data.js"
@@ -214,7 +214,9 @@ describe("pipeline to follow-up, and batches", () => {
     const body = (await ok.json()) as { count: number; skipped: number; prompt: string; launched: boolean }
     expect(body).toMatchObject({ count: 1, skipped: 1, launched: false })
     expect(body.prompt).toContain("## 1. Acme: Java Software Engineer")
-    expect((await post(h, "/applications/batch", { ids: ["2"], task: "draft" })).status).toBe(400)
+    expect((await post(h, "/applications/batch", { ids: ["1"], task: "draft" })).status).toBe(400) // applied: nothing to prepare
+    const missing = (await (await post(h, "/applications/batch", { ids: ["2"], task: "draft" })).json()) as { count: number; prompt: string }
+    expect(missing.count).toBe(1) // drafted, but its cover letter PDF is missing
   })
 
   test("preparing is capped by preferences apply.max_prepare, best fit first", async () => {
@@ -342,5 +344,25 @@ describe("database mirror (integration with @jobai/portal-db)", () => {
     }))).json() as any
     expect(w.mirrorError).toBe("db down")
     expect(w.application.status).toBe("applied")
+  })
+})
+
+describe("duplicates", () => {
+  test("same LinkedIn job with two URL shapes, and roles differing only in punctuation or accents", () => {
+    expect(postingKey("https://www.linkedin.com/jobs/view/4492207109")).toBe(postingKey("https://co.linkedin.com/jobs/view/arquitecto-a-junior-producto-at-banco-de-bogot%C3%A1-4492207109?trk=x"))
+    expect(postingKey("https://job-boards.greenhouse.io/twilio/jobs/8443792")).not.toBe(postingKey("https://job-boards.greenhouse.io/twilio/jobs/8443786"))
+    expect(sameJob({ company: "Addi", role: "Backend Engineer IC2", source: "" }, { company: "addi", role: "Backend Engineer | IC2", source: "" })).toBe(true)
+    expect(sameJob({ company: "Banco de Bogotá", role: "Arquitecto", source: "" }, { company: "Banco de Bogota", role: "arquitecto", source: "" })).toBe(true)
+    expect(sameJob({ company: "Twilio", role: "SDE (L2)", source: "" }, { company: "Twilio", role: "SDE (L3)", source: "" })).toBe(false)
+  })
+
+  test("deletes the extra pending copy, keeps the advanced row and every other byte", async () => {
+    const dup = `2026-12-09,Acme,,Java Software Engineer!,,portal,pending,,68,dup,,,https://x/2?ref=1,`
+    const other = `2026-12-09,Otra,,Dev,,portal,pending,,50,keep,,,https://y/9,`
+    writeFileSync(join(root, "job_search_tracker.csv"), TRACKER + dup + "\r\n" + other + "\r\n", "utf-8")
+    const r = await removeDuplicates(root)
+    expect(r.removed).toEqual([{ company: "Acme", role: "Java Software Engineer!", keptId: "2" }])
+    expect(readFileSync(join(root, "job_search_tracker.csv"), "utf-8")).toBe(TRACKER + other + "\r\n")
+    expect((await removeDuplicates(root)).removed).toEqual([])
   })
 })

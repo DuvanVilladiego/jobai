@@ -110,12 +110,87 @@ export async function updateStatus(root: string, ch: StatusChange): Promise<Trac
   return row
 }
 
-/** Same posting already tracked: same posting URL, or same company and role. */
+/**
+ * Identity of a posting URL: site plus the posting's numeric id when the URL carries one
+ * (LinkedIn /jobs/view/<id> and /jobs/view/<slug>-<id> are the same job), else the bare URL.
+ */
+export function postingKey(source: string): string {
+  const raw = source.trim().toLowerCase()
+  if (!/^https?:\/\//.test(raw)) return ""
+  let u: URL
+  try {
+    u = new URL(raw)
+  } catch {
+    return ""
+  }
+  const site = u.hostname.split(".").slice(-2).join(".") // www.linkedin.com = co.linkedin.com
+  const path = decodeURIComponent(u.pathname).replace(/\/+$/, "")
+  const id = path.match(/(?:^|[\/\-_])(\d{6,})$/)
+  return id ? `${site}#${id[1]}` : `${site}${path}`
+}
+
+const words = (s: string) =>
+  s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
+
+/** Same posting: same posting URL (see postingKey), or same company and role ignoring accents and punctuation. */
 export function sameJob(a: { company: string; role: string; source: string }, b: { company: string; role: string; source: string }): boolean {
-  const url = (s: string) => s.trim().replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase()
-  if (url(a.source) && url(a.source) === url(b.source)) return true
-  const k = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ")
-  return k(a.company) === k(b.company) && k(a.role) === k(b.role)
+  const ka = postingKey(a.source)
+  if (ka && ka === postingKey(b.source)) return true
+  return words(a.company) === words(b.company) && words(a.role) === words(b.role)
+}
+
+/**
+ * Delete duplicate rows: for each posting tracked more than once, keep the row that went
+ * furthest (any status over pending, then the oldest) and delete the extra rows that are
+ * still pending (they have no documents). Duplicates that both moved past pending are left
+ * alone and reported, since deleting one could lose history.
+ */
+export async function removeDuplicates(root: string): Promise<{
+  removed: { company: string; role: string; keptId: string }[]
+  conflicts: { company: string; role: string; ids: string[] }[]
+}> {
+  const path = trackerPath(root)
+  const text = await readFile(path, "utf-8")
+  const recs = parseCsv(text)
+  if (recs.length < 2) return { removed: [], conflicts: [] }
+  const header = recs[0].fields.map((h) => h.trim())
+  const at = (i: number, f: Field) => (header.indexOf(f) >= 0 ? recs[i].fields[header.indexOf(f)] ?? "" : "")
+  const job = (i: number) => ({ company: at(i, "company"), role: at(i, "role"), source: at(i, "source") })
+  const groups: number[][] = []
+  for (let i = 1; i < recs.length; i++) {
+    const g = groups.find((g) => sameJob(job(g[0]), job(i)))
+    if (g) g.push(i)
+    else groups.push([i])
+  }
+  const removed: { company: string; role: string; keptId: string }[] = []
+  const conflicts: { company: string; role: string; ids: string[] }[] = []
+  const drop: number[] = []
+  for (const g of groups.filter((g) => g.length > 1)) {
+    const pending = (i: number) => normalizeStatus(at(i, "status")) === "pending"
+    const keep = g.find((i) => !pending(i)) ?? g[0]
+    const extra = g.filter((i) => i !== keep)
+    for (const i of extra) {
+      if (pending(i)) {
+        drop.push(i)
+        removed.push({ company: at(i, "company"), role: at(i, "role"), keptId: String(keep) })
+      }
+    }
+    const advanced = g.filter((i) => !pending(i))
+    if (advanced.length > 1) conflicts.push({ company: at(advanced[0], "company"), role: at(advanced[0], "role"), ids: advanced.map(String) })
+  }
+  if (!drop.length) return { removed, conflicts }
+  // Cut each dropped record with its line break; every other byte stays as it was.
+  let out = text
+  for (const i of drop.sort((a, b) => b - a)) {
+    const next = i + 1 < recs.length ? recs[i + 1].start : text.length
+    out = out.slice(0, recs[i].start) + out.slice(next)
+  }
+  // Ids after a deleted row shift down; report the kept row's id as it is now.
+  for (const r of removed) r.keptId = String(Number(r.keptId) - drop.filter((d) => d < Number(r.keptId)).length)
+  const tmp = `${path}.tmp-${process.pid}`
+  await writeFile(tmp, out, "utf-8")
+  await rename(tmp, path)
+  return { removed, conflicts }
 }
 
 /**
@@ -158,4 +233,30 @@ export async function appendRows(root: string, rows: Partial<Record<Field, strin
   await writeFile(tmp, base + out, "utf-8")
   await rename(tmp, path)
   return { added, skipped }
+}
+
+/**
+ * Delete one pending row (a posting that turned out not to qualify). Guarded like updateStatus:
+ * the row must still be that company and role, and still pending; anything else is a conflict.
+ */
+export async function deletePendingRow(root: string, id: string, expect: { company: string; role: string }): Promise<TrackerRow> {
+  const path = trackerPath(root)
+  const text = await readFile(path, "utf-8")
+  const recs = parseCsv(text)
+  const header = recs[0]?.fields.map((h) => h.trim()) ?? []
+  const idx = Number(id)
+  const rec = Number.isInteger(idx) && idx >= 1 ? recs[idx] : undefined
+  if (!rec) throw new TrackerConflict(`no tracker row ${id}`)
+  const at = (f: Field) => (header.indexOf(f) >= 0 ? rec.fields[header.indexOf(f)] ?? "" : "")
+  if (words(at("company")) !== words(expect.company) || words(at("role")) !== words(expect.role)) {
+    throw new TrackerConflict("the tracker row changed since it was loaded; reload and try again")
+  }
+  if (normalizeStatus(at("status")) !== "pending") throw new TrackerConflict(`row ${id} is ${at("status")}, not pending: only pending rows are deleted`)
+  const next = idx + 1 < recs.length ? recs[idx + 1].start : text.length
+  const tmp = `${path}.tmp-${process.pid}`
+  await writeFile(tmp, text.slice(0, rec.start) + text.slice(next), "utf-8")
+  await rename(tmp, path)
+  const row = { id } as TrackerRow
+  for (const f of FIELDS) row[f] = at(f)
+  return row
 }

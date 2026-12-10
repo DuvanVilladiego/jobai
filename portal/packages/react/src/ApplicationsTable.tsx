@@ -7,6 +7,7 @@
 import { useState, type ReactNode } from "react"
 import type { Application, JobAIClient } from "./api.js"
 import { ApplicationDrawer } from "./ApplicationDrawer.js"
+import { askNotificationPermission } from "./PrepareProgress.js"
 import { Scope, useApplications, useJobAIClient } from "./context.js"
 import { STATUS_COLORS } from "./styles.js"
 
@@ -74,12 +75,13 @@ function BulkBar({ selected, client, onDone }: { selected: Application[]; client
     const extra = rows.length > limited.length ? ` Solo van las primeras ${BATCH_MAX}; lanza el resto en otro bloque.` : ""
     setBusy(true)
     setMsg(null)
+    if (task === "draft") askNotificationPermission()
     try {
       const r = await c.batch(ids, task, true)
       setMsg({
         ok: true,
         text: task === "draft"
-          ? `Se abrió una ventana que prepara ${r.count} vacante${r.count === 1 ? "" : "s"} una por una (una sesión de Claude nueva para cada una) hasta terminar. Cada una pasa a drafted al quedar lista; actualiza para ver el avance.${r.left ? ` Por el máximo configurado en Preferencias, ${r.left} quedan en pending (van primero las de mejor fit).` : ""}`
+          ? `Preparando ${r.count} vacante${r.count === 1 ? "" : "s"} con sesiones de Claude en paralelo (ventanas minimizadas). Cada una pasa a drafted al quedar lista y el avance se ve arriba, en vivo.${r.skipped ? ` ${r.skipped} no necesitaban documentos y se omitieron.` : ""}${r.left ? ` Por el máximo configurado en Preferencias, ${r.left} quedan en pending (van primero las de mejor fit).` : ""}`
           : `Claude Code se abrió en una ventana nueva con ${r.count} vacante${r.count === 1 ? "" : "s"} para llenar los formularios sin enviarlos.${extra}`,
       })
       onDone(false)
@@ -118,7 +120,7 @@ function BulkBar({ selected, client, onDone }: { selected: Application[]; client
     <div className="jobai-bulk">
       <div className="jobai-filters" style={{ alignItems: "center" }}>
         <b>{selected.length} seleccionada{selected.length === 1 ? "" : "s"}</b>
-        <button className="jobai-btn primary" disabled={busy || !pending.length} onClick={() => run(pending, "draft")} title="Corre /apply en cada una, una tras otra (una sesión nueva por vacante), hasta terminarlas todas">
+        <button className="jobai-btn primary" disabled={busy || !pending.length} onClick={() => run(pending, "draft")} title="Corre /apply en las que aún no tienen todos sus documentos, repartidas entre sesiones de Claude en paralelo; solo genera los documentos que faltan">
           Preparar postulaciones ({pending.length})
         </button>
         <button className="jobai-btn primary" disabled={busy || !drafted.length} onClick={() => run(drafted, "apply")} title="Una sola sesión de Claude Code con el navegador llena cada formulario, sin enviarlo">
@@ -134,6 +136,32 @@ function BulkBar({ selected, client, onDone }: { selected: Application[]; client
   )
 }
 
+/** Deletes extra pending copies of postings tracked twice (same posting link id, or same company and role). */
+function DedupeButton({ client, onDone }: { client?: JobAIClient; onDone: (text: string, ok: boolean) => void }) {
+  const c = useJobAIClient(client)
+  const [busy, setBusy] = useState(false)
+  const run = async () => {
+    setBusy(true)
+    try {
+      const r = await c.removeDuplicates()
+      const list = r.removed.map((d) => `${d.company} (${d.role})`).join(", ")
+      const left = r.conflicts.length
+        ? ` Quedan ${r.conflicts.length} repetidas que ya avanzaron más allá de pending y no borré: ${r.conflicts.map((d) => d.company).join(", ")}.`
+        : ""
+      onDone(r.removed.length ? `Borré ${r.removed.length} duplicada${r.removed.length === 1 ? "" : "s"}: ${list}.${left}` : `No hay duplicadas.${left}`, true)
+    } catch (e) {
+      onDone((e as Error).message, false)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <button className="jobai-btn" disabled={busy} onClick={run} title="Borra las filas pending repetidas de una vacante que ya está en el seguimiento">
+      Quitar duplicadas
+    </button>
+  )
+}
+
 export function ApplicationsTable({ apps, onOpen, columns = APPLICATION_COLUMNS, filters = true, bulk, client, className }: ApplicationsTableProps) {
   const loaded = useApplications(client, { enabled: !apps })
   const list = apps ?? loaded.applications
@@ -143,6 +171,7 @@ export function ApplicationsTable({ apps, onOpen, columns = APPLICATION_COLUMNS,
   const [origin, setOrigin] = useState("")
   const [open, setOpen] = useState<Application | null>(null)
   const [sel, setSel] = useState<Set<string>>(new Set())
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
   const withBulk = bulk ?? !apps
   const current = open ? list.find((a) => a.id === open.id) ?? open : null
 
@@ -152,7 +181,7 @@ export function ApplicationsTable({ apps, onOpen, columns = APPLICATION_COLUMNS,
     .filter((a) => !sector || (a.sector || "Sin sector") === sector)
     .filter((a) => !origin || fromPipeline(a, origin === "today"))
     .filter((a) => !q || `${a.company} ${a.role} ${a.sector}`.toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => b.date.localeCompare(a.date) || a.company.localeCompare(b.company))
+    .sort((a, b) => (b.fit ?? -1) - (a.fit ?? -1) || b.date.localeCompare(a.date) || a.company.localeCompare(b.company))
   const openRow = onOpen ?? setOpen
   const selected = list.filter((a) => sel.has(a.id))
   const allSel = rows.length > 0 && rows.every((a) => sel.has(a.id))
@@ -182,8 +211,19 @@ export function ApplicationsTable({ apps, onOpen, columns = APPLICATION_COLUMNS,
             <option value="today">Desde Vacantes nuevas, hoy</option>
           </select>
           <input type="search" placeholder="Empresa, rol o sector" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" />
+          {withBulk && (
+            <DedupeButton
+              client={client}
+              onDone={(text, ok) => {
+                setNote({ ok, text })
+                setSel(new Set()) // row ids shift after a deletion
+                if (!apps) loaded.reload()
+              }}
+            />
+          )}
         </div>
       )}
+      {note && <div className={note.ok ? "jobai-ok" : "jobai-err"}>{note.text}</div>}
       {withBulk && selected.length > 0 && (
         <BulkBar
           selected={selected}

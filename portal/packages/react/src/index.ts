@@ -26,6 +26,7 @@ export { Dashboard, StatCards, StatusChart, SectorChart, ChannelChart, FunnelCha
 
 // Other sections
 export { Pipeline, type PipelineProps } from "./Pipeline.js"
+export { PrepareProgress, askNotificationPermission, type PrepareProgressProps } from "./PrepareProgress.js"
 export { Mail, type MailProps } from "./Mail.js"
 export { PreferencesForm, type PreferencesFormProps } from "./Preferences.js"
 export { ProfileFiles, type ProfileFilesProps } from "./Profile.js"
@@ -34,4 +35,4 @@ export { RefreshButton, SyncButton, type ButtonProps } from "./Toolbar.js"
 // API client and data types
 export { JobAIClient, STATUSES } from "./api.js"
 export { CSS as JOBAI_CSS, STATUS_COLORS } from "./styles.js"
-export type { Application, ApplyKit, Bucket, GmailScanJob, DocRef, PipelineJob, Preferences, PreferencesResponse, ProfileFileStatus, Proposal, Stats } from "./api.js"
+export type { Application, ApplyKit, Bucket, GmailScanJob, DocRef, PipelineJob, PrepareStatus, Preferences, PreferencesResponse, ProfileFileStatus, Proposal, Stats } from "./api.js"

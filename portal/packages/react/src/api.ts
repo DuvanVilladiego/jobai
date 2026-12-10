@@ -132,7 +132,7 @@ export interface Preferences {
   benefits: { extra_legal_preferred: boolean }
   freelance: { enabled: boolean; hours_min: number; hours_max: number; min_rate_usd_hour: number; allow_exclusivity: boolean }
   routine: { enabled: boolean; per_day: number; weekdays_only: boolean }
-  apply: { linkedin_url: string; portfolio_url: string; max_prepare: number }
+  apply: { linkedin_url: string; portfolio_url: string; max_prepare: number; workers: number }
   notes: string
 }
 
@@ -159,6 +159,17 @@ export interface ProfileFileStatus {
   hasDefault: boolean
   size: number | null
   modified: string | null
+}
+
+/** Progress of a Preparar queue: rows done (drafted with their documents, or deleted) out of total. */
+export interface PrepareStatus {
+  total: number
+  done: number
+  percent: number
+  finished: boolean
+  workers: number
+  startedAt: string
+  finishedAt: string | null
 }
 
 export class JobAIClient {
@@ -239,10 +250,25 @@ export class JobAIClient {
   sync() {
     return this.call<Record<string, unknown>>("/sync", { method: "POST", body: "{}" })
   }
+  /** Changes whenever the tracker, the scraped jobs or the Gmail proposals change on disk. */
+  /** Progress of the last Preparar queue (null when none ran since the server started). */
+  prepareStatus() {
+    return this.call<{ prepare: PrepareStatus | null }>("/prepare/status")
+  }
+  changes() {
+    return this.call<{ stamp: string }>("/changes")
+  }
   pipeline() {
     return this.call<{ jobs: PipelineJob[] }>("/pipeline")
   }
   /** Moves scraped postings into follow-up as pending rows (keys, or every posting with all). */
+  /** Deletes extra pending copies of postings tracked twice; reports duplicates it left because both moved past pending. */
+  removeDuplicates() {
+    return this.call<{ removed: { company: string; role: string; keptId: string }[]; conflicts: { company: string; role: string; ids: string[] }[] }>("/applications/dedupe", {
+      method: "POST",
+      body: "{}",
+    })
+  }
   /** With prepare, also queues /apply on the moved rows, best fit first, up to preferences apply.max_prepare. */
   trackPipeline(keys: string[] | "all", prepare = false) {
     return this.call<{
@@ -250,6 +276,7 @@ export class JobAIClient {
       skipped: number
       rows: { id: string; company: string; role: string }[]
       prepared: { count: number; left: number; launched: boolean; prompt: string } | null
+      duplicatesRemoved: number
     }>("/pipeline/track", {
       method: "POST",
       body: JSON.stringify({ ...(keys === "all" ? { all: true } : { keys }), prepare }),

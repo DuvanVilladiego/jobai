@@ -39,10 +39,16 @@ export interface JobAIProviderProps {
   client?: JobAIClient
   /** Inject the default stylesheet (default true). Set false to style the jobai-* classes yourself. */
   styles?: boolean
+  /**
+   * Live updates: every this many milliseconds (default 4000) ask the server whether the tracker,
+   * scraped jobs or Gmail proposals changed on disk, and refetch when they did. Only while the
+   * page is visible. 0 turns it off.
+   */
+  live?: number
   children?: ReactNode
 }
 
-export function JobAIProvider({ apiBase, token, client, styles = true, children }: JobAIProviderProps) {
+export function JobAIProvider({ apiBase, token, client, styles = true, live = 4000, children }: JobAIProviderProps) {
   const c = useMemo(() => {
     if (client) return client
     if (!apiBase) throw new Error("JobAIProvider: pass apiBase or client")
@@ -52,6 +58,35 @@ export function JobAIProvider({ apiBase, token, client, styles = true, children 
   const [version, setVersion] = useState(0)
   const notifyChanged = useCallback(() => setVersion((v) => v + 1), [])
 
+  // Live: refetch when files change on disk (a Claude queue writing the tracker, /rank, Gmail).
+  useEffect(() => {
+    if (!live) return
+    let last: string | null = null
+    let stopped = false
+    const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden"
+    const tick = async () => {
+      if (stopped || hidden()) return
+      try {
+        const { stamp } = await c.changes()
+        if (last !== null && stamp !== last) notifyChanged()
+        last = stamp
+      } catch {
+        // server briefly unavailable: try again on the next tick
+      }
+    }
+    tick()
+    const t = setInterval(tick, Math.max(1000, live))
+    const onVisible = () => {
+      if (!hidden()) tick()
+    }
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible)
+    return () => {
+      stopped = true
+      clearInterval(t)
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisible)
+    }
+  }, [c, live, notifyChanged])
+
   // The applications list is loaded once here and shared, so a custom panel with
   // a table, cards and charts makes one request, not one per component.
   const [wanted, setWanted] = useState(false)
@@ -60,7 +95,8 @@ export function JobAIProvider({ apiBase, token, client, styles = true, children 
   useEffect(() => {
     if (!wanted) return
     let cancelled = false
-    setApplications((s) => ({ ...s, loading: true }))
+    // Background refetches keep the current rows on screen (no "Cargando…" flash).
+    setApplications((s) => (s.applications.length ? s : { ...s, loading: true }))
     c.applications()
       .then((r) => !cancelled && setApplications({ applications: r.applications, stats: r.stats, error: null, loading: false }))
       .catch((e) => !cancelled && setApplications((s) => ({ ...s, error: message(e), loading: false })))

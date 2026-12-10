@@ -53,6 +53,7 @@ Dentro del proveedor, los componentes comparten una sola carga de postulaciones.
 | `Doughnut`, `HBars`, `ChartPanel` | Gráficos SVG sin datos de JobAI, para los tuyos | [charts.md](charts.md) |
 | `ApplicationsTable` | Tabla de postulaciones con filtros | [applications-table.md](applications-table.md) |
 | `ApplicationDrawer` | Detalle de una postulación: PDFs, anuncio, kit para postular, estado | [application-drawer.md](application-drawer.md) |
+| `PrepareProgress` | Avance en vivo de la cola de Preparar, con sonido al terminar | [prepare-progress.md](prepare-progress.md) |
 | `Pipeline` | Vacantes encontradas por `/scrape` sin postulación | [pipeline.md](pipeline.md) |
 | `Mail` | Gmail: conectar, revisar, aprobar cambios de estado | [mail.md](mail.md) |
 | `PreferencesForm` | Editor de `preferences.json` | [preferences-form.md](preferences-form.md) |
