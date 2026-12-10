@@ -132,7 +132,7 @@ export interface Preferences {
   benefits: { extra_legal_preferred: boolean }
   freelance: { enabled: boolean; hours_min: number; hours_max: number; min_rate_usd_hour: number; allow_exclusivity: boolean }
   routine: { enabled: boolean; per_day: number; weekdays_only: boolean }
-  apply: { linkedin_url: string; portfolio_url: string; max_prepare: number; workers: number }
+  apply: { linkedin_url: string; portfolio_url: string; max_prepare: number; workers: number; stale_days: number }
   notes: string
 }
 

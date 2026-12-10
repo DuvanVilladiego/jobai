@@ -260,3 +260,26 @@ export async function deletePendingRow(root: string, id: string, expect: { compa
   for (const f of FIELDS) row[f] = at(f)
   return row
 }
+
+/** Append a dated note to one row, guarded by company and role like the other writes. */
+export async function appendNote(root: string, id: string, expect: { company: string; role: string }, note: string): Promise<void> {
+  const path = trackerPath(root)
+  const text = await readFile(path, "utf-8")
+  const recs = parseCsv(text)
+  const header = recs[0]?.fields.map((h) => h.trim()) ?? []
+  const idx = Number(id)
+  const rec = Number.isInteger(idx) && idx >= 1 ? recs[idx] : undefined
+  if (!rec) throw new TrackerConflict(`no tracker row ${id}`)
+  const col = (f: Field) => header.indexOf(f)
+  if (col("notes") < 0) throw new TrackerConflict('tracker header has no "notes" column')
+  const fields = [...rec.fields]
+  while (fields.length < header.length) fields.push("")
+  if (words(fields[col("company")] ?? "") !== words(expect.company) || words(fields[col("role")] ?? "") !== words(expect.role)) {
+    throw new TrackerConflict("the tracker row changed since it was loaded; reload and try again")
+  }
+  const line = `${today()} ${note}`.trim()
+  fields[col("notes")] = fields[col("notes")].trim() ? `${fields[col("notes")].trim()} ${line}` : line
+  const tmp = `${path}.tmp-${process.pid}`
+  await writeFile(tmp, text.slice(0, rec.start) + csvLine(fields) + text.slice(rec.end), "utf-8")
+  await rename(tmp, path)
+}

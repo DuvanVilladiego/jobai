@@ -1,4 +1,5 @@
 export { createJobAIHandler, type JobAIHandler, type JobAIOptions } from "./handler.js"
+export { cleanupStaleDocs, lastActivity, type CleanupResult } from "./cleanup.js"
 export { listApplications, listPipeline, computeStats, readPosting, archiveSlug, bucketOf } from "./data.js"
 export type { Application, Bucket, DocRef, PipelineJob, Stats } from "./data.js"
 export { readTracker, updateStatus, STATUSES, FINAL, normalizeStatus, TrackerConflict } from "./tracker.js"

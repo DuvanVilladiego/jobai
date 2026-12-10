@@ -269,6 +269,9 @@ export function PreferencesForm({ client: clientProp, className }: PreferencesFo
           <Field label="Máximo de vacantes a preparar por vez" hint="Tope de cada cola de Preparar (CV y carta). Van primero las de mejor fit; las demás quedan en pending.">
             <Num value={p.apply.max_prepare} min={1} max={200} onChange={(n) => set("apply", { max_prepare: n })} />
           </Field>
+          <Field label="Borrar CV y carta tras días sin noticias" hint="Postulaciones enviadas (applied o no_response) sin ninguna novedad fechada en ese tiempo: se borran su CV y su carta (no las plantillas). 0: nunca.">
+            <Num value={p.apply.stale_days} min={0} max={365} onChange={(n) => set("apply", { stale_days: n })} />
+          </Field>
           <Field label="Sesiones de Claude en paralelo" hint="La lista se reparte entre ellas y cada una prepara su parte. Máximo 5.">
             <Num value={p.apply.workers} min={1} max={5} onChange={(n) => set("apply", { workers: n })} />
           </Field>

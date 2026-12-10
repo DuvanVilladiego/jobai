@@ -8,6 +8,7 @@ import { readDocument, FileDenied } from "./files.js"
 import { detectSignal, matchApp, propose, type EmailMessage } from "./classify.js"
 import { archiveSlug, computeStats, listApplications } from "./data.js"
 import { createJobAIHandler } from "./handler.js"
+import { cleanupStaleDocs, lastActivity } from "./cleanup.js"
 
 const HEADER = "date,company,sector,role,role_type,channel,status,contact_person,fit_rating,notes,cv_file,cover_letter_file,source,deadline"
 const TRACKER = [
@@ -364,5 +365,31 @@ describe("duplicates", () => {
     expect(r.removed).toEqual([{ company: "Acme", role: "Java Software Engineer!", keptId: "2" }])
     expect(readFileSync(join(root, "job_search_tracker.csv"), "utf-8")).toBe(TRACKER + other + "\r\n")
     expect((await removeDuplicates(root)).removed).toEqual([])
+  })
+})
+
+describe("stale documents", () => {
+  test("deletes the CV and letter of an applied row with no news for more than N days, keeps templates and fresh rows", async () => {
+    const rows = [
+      `2026-10-01,Vieja,,Dev,,portal,applied,,60,Applied.,cv/main_vieja_dev.tex,cover_letters/cover_vieja_dev.tex,https://v/1,`,
+      `2026-10-01,Reciente,,Dev,,portal,applied,,60,2026-12-01 portal: email,cv/main_reciente_dev.tex,,https://v/2,`,
+      `2026-10-01,Plantilla,,Dev,,portal,applied,,60,,cv/main_example.tex,,https://v/3,`,
+    ]
+    writeFileSync(join(root, "job_search_tracker.csv"), TRACKER + rows.join("\r\n") + "\r\n", "utf-8")
+    mkdirSync(join(root, "cover_letters"))
+    for (const f of ["cv/main_vieja_dev.tex", "cv/main_vieja_dev.pdf", "cv/main_vieja_dev.log", "cover_letters/cover_vieja_dev.tex", "cv/main_reciente_dev.tex", "cv/main_example.tex", "cv/main_vieja_dev_2.tex"]) {
+      writeFileSync(join(root, f), "x")
+    }
+    expect(lastActivity({ date: "2026-10-01", notes: "2026-12-01 portal: email" })).toBe("2026-12-01")
+    const res = await cleanupStaleDocs(root, 30, new Date("2026-12-10T12:00:00Z"))
+    expect(res.map((r) => r.company)).toEqual(["Vieja"])
+    expect(res[0].files.sort()).toEqual(["cover_letters/cover_vieja_dev.tex", "cv/main_vieja_dev.log", "cv/main_vieja_dev.pdf", "cv/main_vieja_dev.tex"])
+    const { existsSync } = await import("node:fs")
+    expect(existsSync(join(root, "cv/main_vieja_dev_2.tex"))).toBe(true)
+    expect(existsSync(join(root, "cv/main_reciente_dev.tex"))).toBe(true)
+    expect(existsSync(join(root, "cv/main_example.tex"))).toBe(true)
+    const { rows: after } = await readTracker(root)
+    expect(after[3].notes).toContain("CV y carta borrados (70 días sin noticias)")
+    expect(await cleanupStaleDocs(root, 30, new Date("2026-12-10T12:00:00Z"))).toEqual([])
   })
 })

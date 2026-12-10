@@ -9,6 +9,7 @@ import { isAbsolute, join, resolve } from "node:path"
 import { changeStamp, computeStats, listApplications, listPipeline, readPosting, type PipelineJob } from "./data.js"
 import { FileDenied, readDocument } from "./files.js"
 import * as gmail from "./gmail.js"
+import { cleanupStaleDocs } from "./cleanup.js"
 import { appendRows, removeDuplicates, sameJob, STATUSES, TrackerConflict, updateStatus, type Status } from "./tracker.js"
 import { derived, effectiveRate, PreferencesConflict, PreferencesInvalid, readPreferences, writePreferences } from "./preferences.js"
 import { liveUsdCop } from "./fx.js"
@@ -40,6 +41,8 @@ export interface JobAIOptions {
    * `workers` parallel runners. It may return one file per runner that appears when that
    * runner finishes, so the handler can tell when the whole queue is done.
    */
+  /** Delete stale CVs and letters automatically (preferences apply.stale_days). Default true; tests turn it off. */
+  cleanupStaleDocs?: boolean
   launchClaude?: (
     prompt: string | string[],
     cwd: string,
@@ -136,6 +139,21 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
       doneFiles: (r && r.doneFiles) || [],
     }
     return true
+  }
+
+  // Tailored CV and letter of applications with no news for apply.stale_days are deleted:
+  // once at start and every 6 hours while the handler lives.
+  const cleanup = async () => {
+    const { preferences } = await readPreferences(root)
+    const res = await cleanupStaleDocs(root, preferences.apply.stale_days)
+    if (res.length) await syncApps({ origin: "portal", note: `${res.length} postulaciones sin noticias: CV y carta borrados` })
+    return res
+  }
+  if (opts.cleanupStaleDocs !== false) {
+    const first = setTimeout(() => cleanup().catch(() => {}), 5_000)
+    ;(first as { unref?: () => void }).unref?.()
+    const t = setInterval(() => cleanup().catch(() => {}), 6 * 3_600_000)
+    ;(t as { unref?: () => void }).unref?.()
   }
 
   /** The address in the CV's \email{...} (moderncv), so applications use it and not the browser's signed-in account. */
@@ -342,6 +360,12 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
           prepared = { count: take.length, left, launched, prompt: await batchPrompt(take, "draft") }
         }
         return json({ added: res.added.length, skipped: res.skipped, rows, prepared, duplicatesRemoved: dedupe.removed.length, mirrorError })
+      }
+      // Delete now the CV and letter of applications with no news (also runs on its own every 6 h).
+      if (m === "POST" && path === "/applications/cleanup") {
+        const denied = writeAllowed(req)
+        if (denied) return denied
+        return json({ cleaned: await cleanup() })
       }
       // Delete extra pending copies of postings tracked twice.
       if (m === "POST" && path === "/applications/dedupe") {

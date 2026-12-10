@@ -192,6 +192,11 @@ moved rows are also prepared.
 - **Descartar** sets the `pending` rows to `discarded`; **Quitar duplicadas** deletes
   repeated pending rows (same posting id, or same company and role).
 
+**Stale documents:** applications `applied` or `no_response` with no dated news for
+more than *Borrar CV y carta tras días sin noticias* (`apply.stale_days`, default 30)
+lose their tailored CV and cover letter (tex, PDF and build files; never templates).
+The server does it at start and every 6 hours and adds a dated note to the row.
+
 Pages update live: the provider polls `GET /changes` every 4 s and refetches when
 the tracker, the scraped jobs or the Gmail proposals change on disk.
 
