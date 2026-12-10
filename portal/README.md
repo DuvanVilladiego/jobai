@@ -171,13 +171,15 @@ with today's date.
 **Pasar a seguimiento** (selected) or **Pasar todas** appends each one to
 `job_search_tracker.csv` as a `pending` row (rank score, link and veto alerts
 included) and removes it from that list. With **Preparar CV y carta al pasarlas**
-(on by default) it also opens one Claude Code session (Sonnet) running `/apply` on the
-first 15 moved rows, each becoming `drafted`. The moved rows are listed after the move,
+(on by default) it also opens a window that runs `/apply` on every moved row as a
+queue, each becoming `drafted`. The moved rows are listed after the move,
 and **Postulaciones** can filter them by origin (*Desde Vacantes nuevas*). In **Postulaciones**, tick several rows to
-act on them at once, up to 15 per block: **Preparar postulaciones** opens one
-Claude Code session (Sonnet) that runs `/apply` on every `pending` row and moves
-each to `drafted`; **Aplicar con Claude** opens one Claude in Chrome session (Haiku)
-that fills every `drafted` row's form in its own tab without submitting;
+act on them at once: **Preparar postulaciones** opens a window that runs a queue,
+one fresh unattended session (`claude -p --permission-mode auto`, Sonnet) per
+`pending` row, best fit first, up to *Máximo de vacantes a preparar por vez* in
+Preferencias (`apply.max_prepare`, default 20), moving each to `drafted`; **Aplicar con Claude** opens one Claude in Chrome session (Haiku)
+that fills every `drafted` row's form in its own tab without submitting (up to
+15 per block);
 **Descartar** sets the `pending` rows to `discarded`.
 
 ## Develop

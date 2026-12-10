@@ -132,7 +132,7 @@ export interface Preferences {
   benefits: { extra_legal_preferred: boolean }
   freelance: { enabled: boolean; hours_min: number; hours_max: number; min_rate_usd_hour: number; allow_exclusivity: boolean }
   routine: { enabled: boolean; per_day: number; weekdays_only: boolean }
-  apply: { linkedin_url: string; portfolio_url: string }
+  apply: { linkedin_url: string; portfolio_url: string; max_prepare: number }
   notes: string
 }
 
@@ -243,13 +243,13 @@ export class JobAIClient {
     return this.call<{ jobs: PipelineJob[] }>("/pipeline")
   }
   /** Moves scraped postings into follow-up as pending rows (keys, or every posting with all). */
-  /** With prepare, also opens one Claude Code session running /apply on the moved rows (up to 15). */
+  /** With prepare, also queues /apply on the moved rows, best fit first, up to preferences apply.max_prepare. */
   trackPipeline(keys: string[] | "all", prepare = false) {
     return this.call<{
       added: number
       skipped: number
       rows: { id: string; company: string; role: string }[]
-      prepared: { count: number; launched: boolean; prompt: string } | null
+      prepared: { count: number; left: number; launched: boolean; prompt: string } | null
     }>("/pipeline/track", {
       method: "POST",
       body: JSON.stringify({ ...(keys === "all" ? { all: true } : { keys }), prepare }),
@@ -260,7 +260,7 @@ export class JobAIClient {
    * With launch it opens Claude Code on the server's machine; without it, only returns the instruction.
    */
   batch(ids: string[], task: "draft" | "apply", launch: boolean) {
-    return this.call<{ prompt: string; count: number; skipped: number; launched: boolean; canLaunch: boolean }>("/applications/batch", {
+    return this.call<{ prompt: string; count: number; skipped: number; left: number; launched: boolean; canLaunch: boolean }>("/applications/batch", {
       method: "POST",
       body: JSON.stringify({ ids, task, launch }),
     })

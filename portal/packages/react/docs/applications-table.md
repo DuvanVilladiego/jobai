@@ -26,10 +26,10 @@ Columnas (`APPLICATION_COLUMNS`): `date`, `company`, `role`, `sector`, `status`,
 
 Marca varias filas (la casilla del encabezado marca las visibles con los filtros actuales) y aparece una barra:
 
-- **Preparar postulaciones**: toma las filas `pending` y abre una sola sesión de Claude Code (Sonnet) que corre `/apply` en cada una, en orden; cada fila pasa a `drafted`.
+- **Preparar postulaciones**: toma todas las filas `pending` marcadas y abre una ventana que las prepara en cola: una sesión nueva y desatendida de Claude Code (`claude -p`, Sonnet) por vacante, una tras otra, hasta terminar. Cada fila pasa a `drafted` al quedar lista; las que no sirven (cerradas, deal-breaker) quedan en `pending` con el motivo en la ventana.
 - **Aplicar con Claude**: toma las filas `drafted` y abre una sola sesión de Claude Code con el navegador (Haiku) que llena cada formulario en su propia pestaña, sin enviar ninguno, y al final lista cuáles quedaron listos.
 - **Descartar**: pasa las filas `pending` a `discarded`, una por una, tras confirmar.
 
-Cada bloque admite hasta `BATCH_MAX` (15) filas; las demás se ignoran y se avisa. Si el servidor no puede abrir Claude Code, la instrucción se copia al portapapeles.
+**Aplicar con Claude** admite hasta `BATCH_MAX` (15) filas por bloque; las demás se ignoran y se avisa. Preparar toma como máximo `apply.max_prepare` de Preferencias (por defecto 20), las de mejor fit primero. Si el servidor no puede abrir Claude Code, la instrucción se copia al portapapeles.
 
 **Endpoint:** `GET /applications`; las acciones usan `POST /applications/batch` y `POST /applications/:id/status`. Cuando el panel lateral cambia un estado, la tabla se actualiza sola.

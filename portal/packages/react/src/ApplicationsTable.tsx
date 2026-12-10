@@ -58,7 +58,7 @@ function fromPipeline(a: Application, today: boolean): boolean {
   return m[1] === local || m[1] === d.toISOString().slice(0, 10)
 }
 
-/** Most rows one Claude session takes (the server enforces the same limit). */
+/** Most drafted rows one "Aplicar con Claude" block opens in the browser (the server enforces it). Preparing has no limit: it runs as a queue. */
 export const BATCH_MAX = 15
 
 function BulkBar({ selected, client, onDone }: { selected: Application[]; client?: JobAIClient; onDone: (clear: boolean) => void }) {
@@ -69,13 +69,19 @@ function BulkBar({ selected, client, onDone }: { selected: Application[]; client
   const drafted = selected.filter((a) => a.status === "drafted")
 
   const run = async (rows: Application[], task: "draft" | "apply") => {
-    const ids = rows.slice(0, BATCH_MAX).map((a) => a.id)
-    const extra = rows.length > BATCH_MAX ? ` Solo van las primeras ${BATCH_MAX}; lanza el resto en otro bloque.` : ""
+    const limited = task === "apply" ? rows.slice(0, BATCH_MAX) : rows
+    const ids = limited.map((a) => a.id)
+    const extra = rows.length > limited.length ? ` Solo van las primeras ${BATCH_MAX}; lanza el resto en otro bloque.` : ""
     setBusy(true)
     setMsg(null)
     try {
       const r = await c.batch(ids, task, true)
-      setMsg({ ok: true, text: `Claude Code se abrió en una ventana nueva con ${r.count} vacante${r.count === 1 ? "" : "s"} (${task === "draft" ? "preparar CV y carta" : "llenar formularios sin enviar"}).${extra}` })
+      setMsg({
+        ok: true,
+        text: task === "draft"
+          ? `Se abrió una ventana que prepara ${r.count} vacante${r.count === 1 ? "" : "s"} una por una (una sesión de Claude nueva para cada una) hasta terminar. Cada una pasa a drafted al quedar lista; actualiza para ver el avance.${r.left ? ` Por el máximo configurado en Preferencias, ${r.left} quedan en pending (van primero las de mejor fit).` : ""}`
+          : `Claude Code se abrió en una ventana nueva con ${r.count} vacante${r.count === 1 ? "" : "s"} para llenar los formularios sin enviarlos.${extra}`,
+      })
       onDone(false)
     } catch (e) {
       const err = e as Error
@@ -112,7 +118,7 @@ function BulkBar({ selected, client, onDone }: { selected: Application[]; client
     <div className="jobai-bulk">
       <div className="jobai-filters" style={{ alignItems: "center" }}>
         <b>{selected.length} seleccionada{selected.length === 1 ? "" : "s"}</b>
-        <button className="jobai-btn primary" disabled={busy || !pending.length} onClick={() => run(pending, "draft")} title="Una sola sesión de Claude Code corre /apply en cada una y las deja en drafted">
+        <button className="jobai-btn primary" disabled={busy || !pending.length} onClick={() => run(pending, "draft")} title="Corre /apply en cada una, una tras otra (una sesión nueva por vacante), hasta terminarlas todas">
           Preparar postulaciones ({pending.length})
         </button>
         <button className="jobai-btn primary" disabled={busy || !drafted.length} onClick={() => run(drafted, "apply")} title="Una sola sesión de Claude Code con el navegador llena cada formulario, sin enviarlo">

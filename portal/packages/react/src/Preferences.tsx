@@ -266,6 +266,9 @@ export function PreferencesForm({ client: clientProp, className }: PreferencesFo
           <Field label="Portafolio" hint="GitHub, sitio personal o portafolio. Vacío: Claude no inventa uno.">
             <input type="url" value={p.apply.portfolio_url} style={{ width: "100%" }} placeholder="https://…" onChange={(e) => set("apply", { portfolio_url: e.target.value.trim() })} />
           </Field>
+          <Field label="Máximo de vacantes a preparar por vez" hint="Tope de cada cola de Preparar (CV y carta). Van primero las de mejor fit; las demás quedan en pending.">
+            <Num value={p.apply.max_prepare} min={1} max={200} onChange={(n) => set("apply", { max_prepare: n })} />
+          </Field>
         </div>
 
         <div className="jobai-panel">

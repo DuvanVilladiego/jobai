@@ -7,7 +7,7 @@ Editor de `preferences.json`, los criterios que usan `/rank` y la rutina diaria.
 - **Modalidad:** remoto, híbrido y días de oficina
 - **Roles, sectores y empresas:** preferidos y excluidos
 - **Trabajo secundario / freelance**
-- **Enlaces para postular:** LinkedIn y portafolio (`apply.linkedin_url`, `apply.portfolio_url`). **Aplicar con Claude** los escribe cuando el formulario los pide; vacíos, Claude no inventa uno.
+- **Enlaces para postular:** LinkedIn y portafolio (`apply.linkedin_url`, `apply.portfolio_url`). **Aplicar con Claude** los escribe cuando el formulario los pide; vacíos, Claude no inventa uno. Ahí también va el **máximo de vacantes a preparar por vez** (`apply.max_prepare`, 1 a 200, por defecto 20): el tope de cada cola de **Preparar**; van primero las de mejor fit y las demás quedan en `pending`.
 - **Rutina diaria**
 
 ```tsx

@@ -197,6 +197,7 @@ describe("pipeline to follow-up, and batches", () => {
     expect(moved.rows).toEqual([{ id: "4", company: "Banco Uno", role: "Solution Architect" }, { id: "5", company: "Pagos Dos", role: "Backend Engineer" }])
     expect(moved.prepared).toMatchObject({ count: 2, launched: false })
     expect(moved.prepared.prompt).toContain("de pending a drafted")
+    expect((await post(h, "/applications/batch", { ids: Array.from({ length: 20 }, (_, i) => String(i + 1)), task: "draft" })).status).not.toBe(400)
     expect(await list()).toEqual([])
     const after = readFileSync(join(root, "job_search_tracker.csv"), "utf-8")
     expect(after.startsWith(TRACKER)).toBe(true)
@@ -214,6 +215,18 @@ describe("pipeline to follow-up, and batches", () => {
     expect(body).toMatchObject({ count: 1, skipped: 1, launched: false })
     expect(body.prompt).toContain("## 1. Acme: Java Software Engineer")
     expect((await post(h, "/applications/batch", { ids: ["2"], task: "draft" })).status).toBe(400)
+  })
+
+  test("preparing is capped by preferences apply.max_prepare, best fit first", async () => {
+    mkdirSync(join(root, "job_scraper"))
+    writeFileSync(join(root, "job_scraper", "seen_jobs.json"), JSON.stringify(seen))
+    writeFileSync(join(root, "preferences.json"), JSON.stringify({ apply: { max_prepare: 1 } }))
+    const h = createJobAIHandler({ root, basePath: "/api/jobai" })
+    const r = (await (await post(h, "/pipeline/track", { all: true, prepare: true })).json()) as { added: number; prepared: { count: number; left: number; prompt: string } }
+    expect(r.added).toBe(2)
+    expect(r.prepared).toMatchObject({ count: 1, left: 1 })
+    expect(r.prepared.prompt).toContain("Banco Uno")
+    expect(r.prepared.prompt).not.toContain("Pagos Dos")
     expect((await post(h, "/applications/batch", { ids: ["2"], task: "apply", launch: true })).status).toBe(501)
   })
 })

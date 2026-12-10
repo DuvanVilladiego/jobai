@@ -48,13 +48,11 @@ export function Pipeline({ client, className, intro = true, limit, actions = tru
       const r = await c.trackPipeline(keys, prepare)
       let text = `${r.added} vacante${r.added === 1 ? "" : "s"} pasada${r.added === 1 ? "" : "s"} a Postulaciones.${r.skipped ? ` ${r.skipped} ya estaban.` : ""}`
       if (r.prepared) {
-        if (r.prepared.launched) text += ` Claude Code se abrió para preparar CV y carta de ${r.prepared.count}; cada una pasa a drafted al terminar.`
+        if (r.prepared.launched) text += ` Se abrió una ventana que prepara CV y carta de las ${r.prepared.count}, una por una, hasta terminar; cada una pasa a drafted al quedar lista.${r.prepared.left ? ` Por el máximo configurado en Preferencias, otras ${r.prepared.left} quedan en pending.` : ""}`
         else {
           await navigator.clipboard?.writeText(r.prepared.prompt)
           text += ` Este servidor no puede abrir Claude Code: copié la instrucción para preparar ${r.prepared.count}; pégala en Claude Code.`
         }
-        const rest = r.added - r.prepared.count
-        if (rest > 0) text += ` Las otras ${rest} quedan en pending: prepáralas en bloque desde Postulaciones (filtro "Desde Vacantes nuevas").`
       } else text += ` Quedan en pending; en Postulaciones usa el filtro "Desde Vacantes nuevas" para verlas.`
       setMsg(text)
       setMoved(r.rows)
@@ -107,9 +105,9 @@ export function Pipeline({ client, className, intro = true, limit, actions = tru
           <button className="jobai-btn" disabled={busy} onClick={() => track("all")}>
             Pasar todas ({jobs.length})
           </button>
-          <label className="jobai-muted" style={{ display: "inline-flex", alignItems: "center", gap: 6 }} title="Una sola sesión de Claude Code (Sonnet) corre /apply en las primeras 15 movidas y las deja en drafted">
+          <label className="jobai-muted" style={{ display: "inline-flex", alignItems: "center", gap: 6 }} title="Corre /apply en cada vacante movida, una tras otra (una sesión de Claude nueva por vacante), y cada una pasa a drafted">
             <input type="checkbox" checked={prepare} onChange={(e) => setPrepare(e.target.checked)} />
-            Preparar CV y carta al pasarlas (hasta 15 por vez)
+            Preparar CV y carta al pasarlas
           </label>
         </div>
       )}

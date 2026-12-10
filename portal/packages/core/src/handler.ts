@@ -35,8 +35,9 @@ export interface JobAIOptions {
   /**
    * Starts Claude Code with the browser extension (Claude in Chrome) on the apply prompt,
    * e.g. in a new terminal window. Without it, POST /applications/:id/apply-launch answers 501.
+   * A list of prompts is a queue: run them one after another, each in a fresh unattended session.
    */
-  launchClaude?: (prompt: string, cwd: string, task?: "apply" | "draft") => Promise<void>
+  launchClaude?: (prompt: string | string[], cwd: string, task?: "apply" | "draft") => Promise<void>
 }
 
 const json = (data: unknown, status = 200) =>
@@ -143,8 +144,28 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
     }
   }
 
-  /** Most applications one batch hands to a single Claude session. */
+  /** Most drafted rows one "apply" batch opens in the browser at once (draft batches run as a queue, no limit). */
   const BATCH_MAX = 15
+
+  /** Best fit first, at most `max` rows (preferences apply.max_prepare); the rest stay pending. */
+  function capPrepare(apps: App[], max: number): { take: App[]; left: number } {
+    const sorted = [...apps].sort((a, b) => (b.fit ?? -1) - (a.fit ?? -1))
+    return { take: sorted.slice(0, max), left: Math.max(0, sorted.length - max) }
+  }
+
+  /** One queued, unattended /apply run on a pending row: nobody is at the keyboard to answer. */
+  function queuedDraftPrompt(app: App, i: number, n: number): string {
+    const link = /^https?:\/\//.test(app.source) ? app.source : "sin enlace: usa el anuncio archivado"
+    return [
+      `/apply ${link}`,
+      "",
+      `Vacante ${i} de ${n} de una cola: "${app.role}" de ${app.company}, fila ${app.id} del seguimiento (job_search_tracker.csv), estado pending, fecha ${app.date}.`,
+      "Corres sin nadie al teclado: no hagas preguntas ni esperes confirmación. El candidato ya decidió aplicar; tomar la vacante de la cola es su visto bueno para pasar de la evaluación a redactar.",
+      "Si esa fila ya no está en pending, si la vacante cerró o no se puede leer, si falla un deal-breaker o el fit sale malo, no prepares documentos: deja la fila como está y explica el motivo.",
+      "Si todo va bien: sigue el flujo completo de /apply (skill apply), prepara el CV y la carta, compílalos y verifícalos, y al registrarla cambia esa misma fila de pending a drafted (no agregues otra fila).",
+      "Termina con una sola línea: RESULTADO: drafted, o RESULTADO: omitida - <motivo>.",
+    ].join("\n")
+  }
   type App = Awaited<ReturnType<typeof listApplications>>[number]
 
   /** One Claude session for many rows: "draft" runs /apply on pending rows, "apply" fills drafted rows' forms. */
@@ -229,7 +250,7 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
       if (m === "POST" && path === "/pipeline/track") {
         const denied = writeAllowed(req)
         if (denied) return denied
-        // prepare: also open one Claude session running /apply on the moved rows (first BATCH_MAX),
+        // prepare: also queue one unattended Claude session per moved row running /apply,
         // so each gets its CV and letter and moves from pending to drafted.
         const body = (await req.json().catch(() => ({}))) as { keys?: unknown; all?: boolean; prepare?: boolean }
         const keys = Array.isArray(body.keys) ? body.keys.filter((k): k is string => typeof k === "string") : []
@@ -240,13 +261,12 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
         const res = await appendRows(root, jobs.map((j) => pendingRow(j, today)))
         const mirrorError = res.added.length ? await syncApps({ origin: "portal", note: `${res.added.length} vacantes pasadas a seguimiento` }) : null
         const rows = res.added.map((r) => ({ id: r.id, company: r.company, role: r.role }))
-        let prepared: { count: number; launched: boolean; prompt: string } | null = null
+        let prepared: { count: number; left: number; launched: boolean; prompt: string } | null = null
         if (body.prepare && res.added.length) {
-          const ids = new Set(rows.slice(0, BATCH_MAX).map((r) => r.id))
-          const apps = (await listApplications(root)).filter((a) => ids.has(a.id) && a.status === "pending")
-          const prompt = await batchPrompt(apps, "draft")
-          if (opts.launchClaude) await opts.launchClaude(prompt, root, "draft")
-          prepared = { count: apps.length, launched: Boolean(opts.launchClaude), prompt }
+          const ids = new Set(rows.map((r) => r.id))
+          const { take, left } = capPrepare((await listApplications(root)).filter((a) => ids.has(a.id) && a.status === "pending"), preferences.apply.max_prepare)
+          if (opts.launchClaude) await opts.launchClaude(take.map((a, i) => queuedDraftPrompt(a, i + 1, take.length)), root, "draft")
+          prepared = { count: take.length, left, launched: Boolean(opts.launchClaude), prompt: await batchPrompt(take, "draft") }
         }
         return json({ added: res.added.length, skipped: res.skipped, rows, prepared, mirrorError })
       }
@@ -342,7 +362,7 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
         const mirrorError = await syncApps({ origin: "portal", note: body.note ? String(body.note).slice(0, 200) : undefined })
         return json({ application: row, mirrorError })
       }
-      // Many rows in one Claude session: body { ids, task: "draft" | "apply", launch? }.
+      // Many rows at once: body { ids, task: "draft" | "apply", launch? }. draft queues one session per row.
       // draft takes pending rows, apply takes drafted rows; others are skipped and reported.
       if (m === "POST" && path === "/applications/batch") {
         const denied = writeAllowed(req)
@@ -351,17 +371,19 @@ export function createJobAIHandler(opts: JobAIOptions): JobAIHandler {
         const task = body.task === "draft" || body.task === "apply" ? body.task : null
         const ids = Array.isArray(body.ids) ? body.ids.filter((i): i is string => typeof i === "string") : []
         if (!task || !ids.length) return fail(400, 'body needs { ids: [...], task: "draft" | "apply" }', "BAD_REQUEST")
-        if (ids.length > BATCH_MAX) return fail(400, `at most ${BATCH_MAX} applications per batch`, "BAD_REQUEST")
+        if (task === "apply" && ids.length > BATCH_MAX) return fail(400, `at most ${BATCH_MAX} applications per apply batch`, "BAD_REQUEST")
         const want = task === "draft" ? "pending" : "drafted"
         const all = await listApplications(root)
-        const apps = ids.map((id) => all.find((a) => a.id === id)).filter((a): a is App => Boolean(a) && a!.status === want)
-        if (!apps.length) return fail(400, `none of the selected rows is ${want}`, "BAD_REQUEST")
+        const matching = ids.map((id) => all.find((a) => a.id === id)).filter((a): a is App => Boolean(a) && a!.status === want)
+        if (!matching.length) return fail(400, `none of the selected rows is ${want}`, "BAD_REQUEST")
+        const { take: apps, left } = task === "draft" ? capPrepare(matching, (await readPreferences(root)).preferences.apply.max_prepare) : { take: matching, left: 0 }
         const prompt = await batchPrompt(apps, task)
         if (body.launch) {
           if (!opts.launchClaude) return fail(501, "this server cannot start Claude Code: copy the instruction instead", "LAUNCH_UNAVAILABLE")
-          await opts.launchClaude(prompt, root, task)
+          // Drafting runs as a queue (one fresh session per row); applying stays one browser session.
+          await opts.launchClaude(task === "draft" ? apps.map((a, i) => queuedDraftPrompt(a, i + 1, apps.length)) : prompt, root, task)
         }
-        return json({ prompt, count: apps.length, skipped: ids.length - apps.length, launched: Boolean(body.launch), canLaunch: Boolean(opts.launchClaude) })
+        return json({ prompt, count: apps.length, left, skipped: ids.length - matching.length, launched: Boolean(body.launch), canLaunch: Boolean(opts.launchClaude) })
       }
       if (seg[0] === "applications" && seg[2] === "apply-launch" && seg.length === 3 && m === "POST") {
         const denied = writeAllowed(req)
